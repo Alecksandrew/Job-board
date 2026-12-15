@@ -1,0 +1,11 @@
+{
+  "name": "llmref",
+  "displayName": "LLM Reference",
+  "description": "Versioned documentation registry and semantic search via llmref.org MCP server.",
+  "homepage": "https://llmref.org",
+  "suggestedPrompts": [
+    "Check indexed docs in llmref for this project's dependencies",
+    "Look up NestJS 12 documentation in llmref before implementing",
+    "Search Zod v4 schema validation docs in llmref"
+  ]
+}

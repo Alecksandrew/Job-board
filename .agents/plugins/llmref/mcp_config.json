@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "llmref": {
+      "url": "https://api.llmref.org/v1/mcp"
+    }
+  }
+}
