@@ -3,7 +3,15 @@ import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier";
 
 export default [
-  { ignores: ["**/dist/**", "**/.next/**", "**/next-env.d.ts", "**/node_modules/**"] },
+  {
+    ignores: [
+      "**/dist/**",
+      "**/.next/**",
+      "**/next-env.d.ts",
+      "**/node_modules/**",
+      "**/src/generated/**",
+    ],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   prettier,
