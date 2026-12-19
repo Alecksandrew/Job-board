@@ -1,3 +1,4 @@
+import { ApiHealthStatus } from "@/components/api-health-status";
 import { publicEnv } from "@/lib/env";
 
 export default function HomePage() {
@@ -19,6 +20,12 @@ export default function HomePage() {
           <div>
             <dt className="text-slate-400">API URL</dt>
             <dd className="mt-1 font-mono text-slate-200">{publicEnv.apiUrl}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-400">API Health</dt>
+            <dd className="mt-1">
+              <ApiHealthStatus />
+            </dd>
           </div>
           <div>
             <dt className="text-slate-400">Supabase</dt>
