@@ -7,3 +7,183 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum UserRole {
+  ADMIN
+  USER
+}
+
+enum WorkModel {
+  REMOTE
+  HYBRID
+  ONSITE
+  UNKNOWN
+}
+
+enum Seniority {
+  INTERN
+  JUNIOR
+  PLENO
+  SENIOR
+  UNKNOWN
+}
+
+enum UserJobStatus {
+  VIEWED
+  SAVED
+  APPLIED
+}
+
+enum SourceHealthStatus {
+  OPERATIONAL
+  DEGRADED
+  DOWN
+}
+
+enum CycleType {
+  FAST
+  BROAD
+}
+
+enum PlatformFilterMode {
+  ALL
+  INCLUDE_ONLY
+  EXCLUDE
+}
+
+enum SourceRunStatus {
+  SUCCESS
+  ERROR
+}
+
+enum NotificationChannel {
+  TELEGRAM
+}
+
+model User {
+  id                     String             @id @db.Uuid
+  email                  String             @unique
+  role                   UserRole           @default(USER)
+  telegramChatId         String?            @unique @map("telegram_chat_id")
+  telegramLinkToken      String?            @unique @map("telegram_link_token")
+  telegramTokenExpiresAt DateTime?          @map("telegram_token_expires_at") @db.Timestamptz(6)
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  alertProfiles          AlertProfile[]
+  jobStatuses            UserJobStatusEntry[]
+  sentNotifications      SentNotification[]
+
+  @@map("users")
+}
+
+model Source {
+  id                  String             @id @default(uuid(7)) @db.Uuid
+  slug                String             @unique
+  name                String
+  isActive            Boolean            @default(true) @map("is_active")
+  healthStatus        SourceHealthStatus @default(OPERATIONAL) @map("health_status")
+  consecutiveFailures Int                @default(0) @map("consecutive_failures")
+  lastSuccessAt       DateTime?          @map("last_success_at") @db.Timestamptz(6)
+  lastJobFoundAt      DateTime?          @map("last_job_found_at") @db.Timestamptz(6)
+  lastAlertedAt       DateTime?          @map("last_alerted_at") @db.Timestamptz(6)
+  jobs                Job[]
+  runLogs             SourceRunLog[]
+
+  @@map("sources")
+}
+
+model Job {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  sourceId          String               @map("source_id") @db.Uuid
+  externalId        String               @map("external_id")
+  dedupSignature    String               @map("dedup_signature")
+  title             String
+  company           String
+  url               String
+  workModel         WorkModel            @default(UNKNOWN) @map("work_model")
+  seniority         Seniority            @default(UNKNOWN)
+  location          String?
+  skills            String[]             @default([])
+  description       String
+  publishedAt       DateTime?            @map("published_at") @db.Timestamptz(6)
+  discoveredAt      DateTime             @default(now()) @map("discovered_at") @db.Timestamptz(6)
+  matchedAt         DateTime?            @map("matched_at") @db.Timestamptz(6)
+  source            Source               @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  userStatuses      UserJobStatusEntry[]
+  sentNotifications SentNotification[]
+
+  @@unique([sourceId, externalId])
+  @@index([discoveredAt(sort: Desc)])
+  @@index([dedupSignature, discoveredAt])
+  @@index([matchedAt])
+  @@map("jobs")
+}
+
+model UserJobStatusEntry {
+  userId    String        @map("user_id") @db.Uuid
+  jobId     String        @map("job_id") @db.Uuid
+  status    UserJobStatus
+  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job       Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([userId, jobId])
+  @@index([jobId])
+  @@index([userId, status])
+  @@map("user_job_statuses")
+}
+
+model AlertProfile {
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  userId             String             @map("user_id") @db.Uuid
+  name               String
+  isActive           Boolean            @default(true) @map("is_active")
+  includeKeywords    String[]           @map("include_keywords")
+  excludeKeywords    String[]           @default([]) @map("exclude_keywords")
+  platformFilterMode PlatformFilterMode @default(ALL) @map("platform_filter_mode")
+  platformIds        String[]           @default([]) @map("platform_ids")
+  workModels         WorkModel[]        @default([]) @map("work_models")
+  seniorities        Seniority[]        @default([])
+  regions            String[]           @default([])
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("alert_profiles")
+}
+
+model SentNotification {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  userId          String              @map("user_id") @db.Uuid
+  jobId           String              @map("job_id") @db.Uuid
+  dedupSignature  String              @map("dedup_signature")
+  channel         NotificationChannel @default(TELEGRAM)
+  matchedProfiles String[]            @default([]) @map("matched_profiles")
+  sentAt          DateTime            @default(now()) @map("sent_at") @db.Timestamptz(6)
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job             Job                 @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId, channel])
+  @@index([userId, dedupSignature, sentAt])
+  @@index([jobId])
+  @@map("sent_notifications")
+}
+
+model SourceRunLog {
+  id           String          @id @default(uuid(7)) @db.Uuid
+  sourceId     String          @map("source_id") @db.Uuid
+  cycleType    CycleType       @map("cycle_type")
+  status       SourceRunStatus
+  jobsFound    Int             @default(0) @map("jobs_found")
+  jobsInserted Int             @default(0) @map("jobs_inserted")
+  durationMs   Int             @map("duration_ms")
+  errorStage   String?         @map("error_stage")
+  errorMessage String?         @map("error_message")
+  errorContext Json?           @map("error_context") @db.JsonB
+  executedAt   DateTime        @default(now()) @map("executed_at") @db.Timestamptz(6)
+  source       Source          @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId, executedAt(sort: Desc)])
+  @@index([executedAt])
+  @@map("source_run_logs")
+}
