@@ -99,7 +99,7 @@ describe("text search migration (unaccent + pg_trgm)", () => {
     );
 
     expect(result.rows[0]?.normalized).toBe(
-      "Estagio em Ciencia da Computacao — Sao Paulo, Conceicao",
+      "Estagio em Ciencia da Computacao - Sao Paulo, Conceicao",
     );
   });
 
