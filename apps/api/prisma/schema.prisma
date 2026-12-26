@@ -115,6 +115,8 @@ model Job {
   @@index([discoveredAt(sort: Desc)])
   @@index([dedupSignature, discoveredAt])
   @@index([matchedAt])
+  // GIN trigram indexes on f_unaccent(lower(title | company | description))
+  // are managed manually in SQL migrations (Prisma cannot express them).
   @@map("jobs")
 }
 
