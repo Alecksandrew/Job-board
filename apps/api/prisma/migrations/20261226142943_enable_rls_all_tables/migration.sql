@@ -1,0 +1,8 @@
+ALTER TABLE "public"."users" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."sources" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."jobs" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."user_job_statuses" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."alert_profiles" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."sent_notifications" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."source_run_logs" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."_prisma_migrations" ENABLE ROW LEVEL SECURITY;
