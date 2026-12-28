@@ -1,0 +1,40 @@
+/*
+ * trampo. — Base Styles
+ */
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  *,
+  ::before,
+  ::after {
+    @apply border-border;
+  }
+
+  html {
+    @apply bg-canvas font-sans text-fg antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply min-h-dvh bg-canvas text-fg type-body-sm;
+  }
+
+  ::selection {
+    @apply bg-accent-soft text-fg;
+  }
+
+  :focus-visible {
+    @apply focus-ring;
+  }
+
+  ::placeholder {
+    @apply text-fg-muted;
+  }
+}
