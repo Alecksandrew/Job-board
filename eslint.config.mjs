@@ -10,6 +10,8 @@ export default [
       "**/next-env.d.ts",
       "**/node_modules/**",
       "**/src/generated/**",
+      ".gemini/**",
+      ".agents/**",
     ],
   },
   js.configs.recommended,
