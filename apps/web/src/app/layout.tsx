@@ -37,7 +37,9 @@ export default function RootLayout({
       lang="pt-BR"
       className={cn("dark", spaceGrotesk.variable, ibmPlexSans.variable, ibmPlexMono.variable)}
     >
-      <body>{children}</body>
+      <body>
+        <div className="isolate">{children}</div>
+      </body>
     </html>
   );
 }

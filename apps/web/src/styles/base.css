@@ -23,7 +23,7 @@
   }
 
   body {
-    @apply min-h-dvh bg-canvas text-fg type-body-sm;
+    @apply relative min-h-dvh bg-canvas text-fg type-body-sm;
   }
 
   ::selection {
