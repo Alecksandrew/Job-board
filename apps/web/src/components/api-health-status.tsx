@@ -42,12 +42,12 @@ export function ApiHealthStatus() {
   }, []);
 
   if (health.status === "loading") {
-    return <span className="font-mono text-slate-400">Verificando...</span>;
+    return <span className="font-mono text-fg-muted">Verificando...</span>;
   }
 
   if (health.status === "error") {
-    return <span className="font-mono text-rose-400">Erro ({health.message})</span>;
+    return <span className="font-mono text-status-error">Erro ({health.message})</span>;
   }
 
-  return <span className="font-mono text-emerald-300">OK ({health.timestamp})</span>;
+  return <span className="font-mono text-status-success">OK ({health.timestamp})</span>;
 }
