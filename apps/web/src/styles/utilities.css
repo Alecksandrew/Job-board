@@ -1,77 +1,50 @@
-/*
- * trampo. — Design System Utilities
- *
- * Matches the 12 standardized text styles and geometry rules from
- * Figma "trampo. / 01 Foundations" (node 24:113).
- */
-
-/* ── Typography Presets — Space Grotesk (Display & Headings) ─────────────── */
-
-/* Hero headlines — Space Grotesk 36/44 Bold -2.5% */
 @utility type-display {
   @apply font-display text-display font-bold tracking-display;
 }
 
-/* Page titles (H1) — Space Grotesk 28/36 Bold -2% */
 @utility type-heading-lg {
   @apply font-display text-xl font-bold tracking-heading-lg;
 }
 
-/* Wordmark, section headers (H2), modal titles — Space Grotesk 20/28 Bold -1.5% */
 @utility type-heading-md {
   @apply font-display text-lg font-bold tracking-heading-md;
 }
 
-/* Card titles, subsection headers (H3) — Space Grotesk 16/24 Bold -1% */
 @utility type-heading-sm {
   @apply font-display text-base font-bold tracking-heading-sm;
 }
 
-/* ── Typography Presets — IBM Plex Sans (Interface & Body) ───────────────── */
-
-/* Default editorial body copy — IBM Plex Sans 16/24 Regular */
 @utility type-body {
   @apply font-sans text-base font-normal;
 }
 
-/* Compact UI copy, input values, modal descriptions — IBM Plex Sans 14/20 Regular */
 @utility type-body-sm {
   @apply font-sans text-sm font-normal;
 }
 
-/* Form field labels, radio, checkbox, switch labels — IBM Plex Sans 14/20 Medium */
 @utility type-label {
   @apply font-sans text-sm font-medium;
 }
 
-/* Buttons, navigation links, primary triggers — IBM Plex Sans 14/20 SemiBold */
 @utility type-action {
   @apply font-sans text-sm font-semibold;
 }
 
-/* Helper text, validation errors, footnotes — IBM Plex Sans 12/16 Medium */
 @utility type-caption {
   @apply font-sans text-xs font-medium;
 }
 
-/* ── Typography Presets — IBM Plex Mono (Data & Metadata) ────────────────── */
-
-/* Salaries, counts, tabular metrics — IBM Plex Mono 14/20 SemiBold */
 @utility type-data {
   @apply font-mono text-sm font-semibold tabular-nums;
 }
 
-/* Timestamps, token values, technical metadata — IBM Plex Mono 12/16 Regular */
 @utility type-metadata {
   @apply font-mono text-xs font-normal;
 }
 
-/* Uppercase kickers, status badges, compact tags — IBM Plex Mono 11/16 SemiBold +6% */
 @utility type-tag {
   @apply font-mono text-2xs font-semibold tracking-tag uppercase;
 }
-
-/* ── Focus Rings (2px offset + 2px outer ring — visible on filled controls) ─ */
 
 @utility focus-ring {
   @apply outline-2 outline-offset-2 outline-focus;
@@ -81,9 +54,6 @@
   @apply outline-2 outline-offset-2 outline-status-error;
 }
 
-/* ── Chamfer: cuts the bottom-right corner ─────────────────────────────────
- * Usage: chamfer-sm | chamfer-md | chamfer-lg | chamfer-[10px]
- */
 @utility chamfer-* {
   --chamfer-size: --value(--chamfer-*, [length]);
   clip-path: polygon(
@@ -99,9 +69,6 @@
   clip-path: none;
 }
 
-/* ── Page Container ────────────────────────────────────────────────────────
- * 1280px max width with 20 / 40 / 104px horizontal gutters (1072px content).
- */
 @utility container-layout {
   margin-inline: auto;
   width: 100%;
