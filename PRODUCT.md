@@ -29,7 +29,7 @@ Web application built as a monorepo with `apps/web` (Next.js) and `apps/api` (Ne
 - User job status tracking and notifications.
 - Must support English and Portuguese initially, with architecture ready to expand to additional languages in the future.
 - Authentication via Supabase (planned/in progress; see `apps/web/.env.example`).
-- Product name, domain/hosting, and final visual assets are not yet defined.
+- Product name is **Sync Jobs**. Domain/hosting and final visual assets are not yet defined.
 
 ## Product Principles
 
