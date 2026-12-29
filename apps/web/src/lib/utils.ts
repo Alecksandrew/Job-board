@@ -43,7 +43,13 @@ const twMerge = extendTailwindMerge<"typography" | "focusRing" | "chamfer">({
         },
       ],
       focusRing: ["focus-ring", "focus-ring-error"],
-      chamfer: [{ chamfer: ["none", "sm", "md", "lg", validators.isArbitraryValue] }],
+      chamfer: [
+        {
+          chamfer: ["none", "sm", "md", "lg", validators.isArbitraryValue],
+          "chamfer-tl": ["sm", "md", "lg", validators.isArbitraryValue],
+          "chamfer-bl": ["sm", "md", "lg", validators.isArbitraryValue],
+        },
+      ],
     },
   },
 });

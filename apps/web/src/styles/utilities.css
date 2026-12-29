@@ -65,6 +65,28 @@
   );
 }
 
+@utility chamfer-tl-* {
+  --chamfer-size: --value(--chamfer-*, [length]);
+  clip-path: polygon(
+    var(--chamfer-size) 0,
+    100% 0,
+    100% 100%,
+    0 100%,
+    0 var(--chamfer-size)
+  );
+}
+
+@utility chamfer-bl-* {
+  --chamfer-size: --value(--chamfer-*, [length]);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 100%,
+    var(--chamfer-size) 100%,
+    0 calc(100% - var(--chamfer-size))
+  );
+}
+
 @utility chamfer-none {
   clip-path: none;
 }
