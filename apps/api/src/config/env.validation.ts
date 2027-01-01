@@ -16,6 +16,15 @@ function isHttpOrigin(origin: string): boolean {
   }
 }
 
+function isHttpUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
@@ -36,6 +45,17 @@ export const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  SUPABASE_URL: z
+    .string({ error: "SUPABASE_URL is required" })
+    .trim()
+    .min(1, "SUPABASE_URL cannot be empty")
+    .refine(isHttpUrl, "SUPABASE_URL must be a valid http(s) URL")
+    .transform((url) => url.replace(/\/+$/, "")),
+  SUPABASE_JWT_AUDIENCE: z
+    .string()
+    .trim()
+    .min(1, "SUPABASE_JWT_AUDIENCE cannot be empty")
+    .default("authenticated"),
 });
 
 export type Env = z.infer<typeof envSchema>;
