@@ -5,8 +5,9 @@ Requires Python 3.10+ (uses `X | None` annotations).
 
 Agent behavior and rules live in `.agents/skills/dev-team/agents/*.md`
 (`_shared.md` is prepended to every agent). This script handles orchestration
-only: env/Docker bootstrap, Gitflow branch setup, runtime context, JSON output
-schemas, retries, budget limits, checkpoints, and pause reporting.
+only: preflight checks, env/Docker bootstrap, Gitflow branch setup, runtime
+context, JSON output schemas, retries, budget limits, checkpoints, deterministic
+commit/push/PR creation, and pause reporting.
 
 Expected `args`:
   - jira_key: str | None
@@ -23,7 +24,8 @@ Expected `args`:
 
 Stops without opening a PR in two cases:
   - WORKFLOW WAITING FOR YOU: an agent needs a manual action from the user.
-  - WORKFLOW PAUSED: unexpected failure (agent crash, Docker/Git error, budget).
+  - WORKFLOW PAUSED: unexpected failure (preflight, agent crash, Docker/Git/gh
+    error, budget).
 Both save a checkpoint (temp dir). Re-run with the same args plus `resume: true`
 (and `human_notes` after a manual action) to continue; the branch and its
 uncommitted changes are kept.
@@ -33,23 +35,38 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 WORKSPACE_ROOT = Path(WORKSPACES[0]) if WORKSPACES else Path.cwd()
 AGENTS_DIR = WORKSPACE_ROOT / ".agents" / "skills" / "dev-team" / "agents"
+PLAYBOOK_FILES = (
+    "_shared.md",
+    "architect.md",
+    "qa.md",
+    "backend.md",
+    "frontend.md",
+    "code-review.md",
+    "pr.md",
+)
 GITFLOW_PREFIXES = ("feature/", "fix/", "hotfix/", "refactor/", "chore/", "release/")
+COMMIT_TYPES = {"feature": "feat", "fix": "fix", "hotfix": "fix", "refactor": "refactor",
+                "chore": "chore", "release": "chore"}
 DOCKER_SERVICES = ("postgres", "postgres_test")
 DOCKER_DESKTOP_EXE = r"C:\Program Files\Docker\Docker\Docker Desktop.exe"
 DOCKER_START_TIMEOUT_SECONDS = 180
 ENV_APPS = ("apps/api", "apps/web")
+# Never committed even if not gitignored (.env.example is allowed).
+SENSITIVE_FILE = re.compile(r"(^|/)(\.env(\..+)?|[^/]*\.(pem|key|p12|pfx)|id_rsa[^/]*)$", re.I)
+PR_URL = re.compile(r"https://github\.com/[^\s]+/pull/\d+")
 
 # total_tokens includes cache reads, which dominate multi-turn agents.
 # Google AI Pro quota is percentage-based (5-hour + weekly windows), so these are
 # conservative starting caps. Calibrate after a first run using the logged token
 # count versus the quota percentage consumed.
-DEFAULT_BUDGET = {"max_tokens": 3_000_000, "max_agents": 16, "max_seconds": 3600}
+DEFAULT_BUDGET = {"max_tokens": 3_000_000, "max_agents": 16, "max_seconds": 5400}
 
 HUMAN_SCHEMA = {
     "type": "object",
@@ -61,6 +78,7 @@ HUMAN_SCHEMA = {
     "required": ["required"],
 }
 
+PLAYBOOKS: dict[str, str] = {}
 state = {"phase": "init", "branch": None, "completed": []}
 
 
@@ -75,10 +93,6 @@ class HumanActionRequired(Exception):
 def enter_phase(name: str) -> None:
     state["phase"] = name
     phase(name)
-
-
-def mark_done(step: str) -> None:
-    state["completed"].append(step)
 
 
 def with_human(schema: dict) -> dict:
@@ -103,9 +117,16 @@ def read_md(filename: str) -> str:
     return content
 
 
+def load_playbooks() -> None:
+    """Read every playbook up front so a missing file fails before any agent runs
+    and later branch checkouts cannot remove them mid-run."""
+    for filename in PLAYBOOK_FILES:
+        PLAYBOOKS[filename] = read_md(filename)
+
+
 def playbook(filename: str) -> str:
     """Shared rules + the agent-specific playbook."""
-    return f"{read_md('_shared.md')}\n\n---\n\n{read_md(filename)}"
+    return f"{PLAYBOOKS['_shared.md']}\n\n---\n\n{PLAYBOOKS[filename]}"
 
 
 def run_cmd(*cmd: str, timeout: int = 300) -> subprocess.CompletedProcess:
@@ -114,9 +135,47 @@ def run_cmd(*cmd: str, timeout: int = 300) -> subprocess.CompletedProcess:
         cwd=str(WORKSPACE_ROOT),
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
         timeout=timeout,
     )
+
+
+def git_out(*git_args: str, timeout: int = 300) -> str:
+    res = run_cmd("git", *git_args, timeout=timeout)
+    if res.returncode != 0:
+        raise RuntimeError(f"`git {' '.join(git_args)}` failed: {res.stderr.strip()[:500]}")
+    return res.stdout
+
+
+def lines(text: str) -> list[str]:
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+# ------------------------------------------------------------------ preflight
+
+
+def preflight(jira_key: str | None) -> None:
+    """Fail fast on missing tools/auth before spending any quota."""
+    missing = [tool for tool in ("git", "npm", "docker", "gh") if not shutil.which(tool)]
+    if missing:
+        raise RuntimeError(f"Required CLI not found on PATH: {', '.join(missing)}")
+
+    auth = run_cmd("gh", "auth", "status", timeout=60)
+    if auth.returncode != 0:
+        raise RuntimeError(
+            "`gh auth status` failed; run `gh auth login`. "
+            f"{(auth.stderr or auth.stdout).strip()[:300]}"
+        )
+
+    remote = run_cmd("git", "ls-remote", "--exit-code", "origin", "HEAD", timeout=60)
+    if remote.returncode != 0:
+        raise RuntimeError(f"Cannot reach `origin`: {remote.stderr.strip()[:300]}")
+
+    if jira_key and not shutil.which("twg"):
+        log("Warning: `twg` not found; the Jira comment will be skipped.")
+    log("Preflight OK: playbooks, git, npm, docker, gh (authenticated), origin reachable")
 
 
 # ---------------------------------------------------------------- environment
@@ -168,6 +227,20 @@ async def ensure_docker_and_db() -> None:
 # ------------------------------------------------------------------------ git
 
 
+def current_branch() -> str:
+    return git_out("rev-parse", "--abbrev-ref", "HEAD").strip()
+
+
+def require_clean_tree(context: str) -> None:
+    """Abort if tracked files have uncommitted changes (they would leak into the task)."""
+    dirty = lines(git_out("status", "--porcelain", "--untracked-files=no"))
+    if dirty:
+        listed = ", ".join(entry[3:] if len(entry) > 3 else entry for entry in dirty[:10])
+        raise RuntimeError(
+            f"Uncommitted tracked changes found ({context}). Commit or stash them first: {listed}"
+        )
+
+
 def normalize_gitflow_branch(branch_name: str, default_type: str, jira_key: str | None) -> str:
     """Ensure branch name strictly follows Gitflow (<type>/<slug>)."""
     cleaned = branch_name.strip().replace(" ", "-")
@@ -182,10 +255,15 @@ def normalize_gitflow_branch(branch_name: str, default_type: str, jira_key: str 
 
 
 def ensure_gitflow_branch(branch_name: str, base_branch: str) -> None:
-    """Fetch origin, then create the branch from origin/<base_branch> (or reuse it if it exists)."""
-    fetch = run_cmd("git", "fetch", "origin")
-    if fetch.returncode != 0:
-        raise RuntimeError(f"`git fetch origin` failed: {fetch.stderr.strip()[:500]}")
+    """Fetch origin, then create the branch from origin/<base_branch> (or reuse it).
+
+    If the branch is already checked out (resume), it is kept as-is together with
+    its uncommitted task changes. Switching branches requires a clean tracked tree.
+    """
+    git_out("fetch", "origin")
+    if current_branch() == branch_name:
+        return
+    require_clean_tree(f"before switching to '{branch_name}'")
 
     exists = run_cmd("git", "rev-parse", "--verify", f"refs/heads/{branch_name}")
     if exists.returncode == 0:
@@ -199,6 +277,79 @@ def ensure_gitflow_branch(branch_name: str, base_branch: str) -> None:
         )
 
 
+def untracked_files() -> list[str]:
+    return lines(git_out("ls-files", "--others", "--exclude-standard"))
+
+
+def working_task_files() -> list[str]:
+    """Uncommitted task changes: tracked diffs vs HEAD + untracked files created
+    during the run (files untracked before the run started are excluded)."""
+    baseline = set(ck["meta"].get("baseline_untracked", []))
+    changed = lines(git_out("diff", "--name-only", "HEAD"))
+    new = [f for f in untracked_files() if f not in baseline]
+    return sorted(set(changed) | set(new))
+
+
+def all_task_files(base_branch: str) -> list[str]:
+    """Everything the task touched: commits on the branch + uncommitted task changes."""
+    committed = lines(git_out("diff", "--name-only", f"origin/{base_branch}...HEAD"))
+    return sorted(set(committed) | set(working_task_files()))
+
+
+def is_sensitive(path: str) -> bool:
+    return bool(SENSITIVE_FILE.search(path)) and not path.endswith(".env.example")
+
+
+def commit_and_push(branch_name: str, base_branch: str, message: list[str]) -> dict:
+    """Stage only task files (never sensitive ones), commit, and push. Idempotent."""
+    files = working_task_files()
+    blocked = [f for f in files if is_sensitive(f)]
+    to_stage = [f for f in files if f not in blocked]
+    for i in range(0, len(to_stage), 100):
+        git_out("add", "-A", "--", *to_stage[i : i + 100])
+
+    staged = lines(git_out("diff", "--cached", "--name-only"))
+    if staged:
+        commit_args = ["commit"]
+        for part in message:
+            commit_args += ["-m", part]
+        git_out(*commit_args)
+        log(f"Committed {len(staged)} file(s)")
+
+    ahead = int(git_out("rev-list", "--count", f"origin/{base_branch}..HEAD").strip() or 0)
+    if ahead == 0:
+        raise RuntimeError("No changes to commit or push; nothing to open a PR for.")
+    git_out("push", "-u", "origin", branch_name, timeout=300)
+    log(f"Pushed {branch_name} ({ahead} commit(s) ahead of origin/{base_branch})")
+    return {"staged": staged, "blocked": blocked}
+
+
+def open_or_get_pr(branch_name: str, base_branch: str, title: str, body: str, draft: bool) -> str:
+    """Return the PR URL for the branch, creating the PR if it does not exist yet."""
+    view = run_cmd("gh", "pr", "view", branch_name, "--json", "url", "-q", ".url", timeout=60)
+    existing = PR_URL.search(view.stdout or "") if view.returncode == 0 else None
+    if existing:
+        log("PR already exists:", existing.group(0))
+        return existing.group(0)
+
+    body_file = CHECKPOINT.parent / f"{CHECKPOINT.stem}-pr-body.md"
+    body_file.parent.mkdir(parents=True, exist_ok=True)
+    body_file.write_text(body, encoding="utf-8")
+    cmd = ["gh", "pr", "create", "--base", base_branch, "--head", branch_name,
+           "--title", title, "--body-file", str(body_file)]
+    if draft:
+        cmd.append("--draft")
+    res = run_cmd(*cmd, timeout=120)
+    found = PR_URL.search(f"{res.stdout}\n{res.stderr}")
+    if res.returncode != 0 or not found:
+        raise RuntimeError(
+            f"`gh pr create` failed (exit {res.returncode}): "
+            f"{(res.stderr or res.stdout).strip()[:500]}"
+        )
+    body_file.unlink(missing_ok=True)
+    return found.group(0)
+
+
 # ---------------------------------------------------------------- checkpoints
 
 spec = args["spec"]
@@ -208,21 +359,34 @@ max_retries = int(args.get("max_retries", 2))
 budget = {**DEFAULT_BUDGET, **args.get("budget", {})}
 default_branch_type = spec.get("branch_type", "feature")
 human_notes = (args.get("human_notes") or "").strip()
+resuming = bool(args.get("resume"))
 
 spec_block = json.dumps(spec, ensure_ascii=False, indent=2)
 jira_label = jira_key or "no-jira"
 
 _ck_key = re.sub(r"[^a-z0-9]+", "-", (jira_key or spec["title"]).lower()).strip("-")[:60]
 CHECKPOINT = Path(tempfile.gettempdir()) / "dev-team" / f"{WORKSPACE_ROOT.name}-{_ck_key}.json"
-ck = {"results": {}, "partial": {}}
-if args.get("resume") and CHECKPOINT.exists():
+ck: dict = {}
+if resuming and CHECKPOINT.exists():
     ck = json.loads(CHECKPOINT.read_text(encoding="utf-8"))
-    log("Resuming from checkpoint:", ", ".join(ck["results"]) or "no completed steps")
+for _k, _default in (("results", {}), ("partial", {}), ("meta", {}), ("completed", [])):
+    ck.setdefault(_k, _default)
+# Share the list so completed steps survive pauses and show up after a resume.
+state["completed"] = ck["completed"]
+state["branch"] = ck["meta"].get("branch")
+if resuming:
+    log("Resuming from checkpoint:", ", ".join(ck["completed"]) or "no completed steps")
 
 
 def save_ck() -> None:
     CHECKPOINT.parent.mkdir(parents=True, exist_ok=True)
     CHECKPOINT.write_text(json.dumps(ck, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def mark_done(step: str) -> None:
+    if step not in state["completed"]:
+        state["completed"].append(step)
+    save_ck()
 
 
 def gate(key: str, who: str, result):
@@ -289,11 +453,18 @@ def print_paused(error: BaseException) -> None:
 
 
 async def pipeline(scope):
-    # 0. Environment and infrastructure
-    enter_phase("Environment, Docker & Database")
+    # 0. Preflight, environment and infrastructure
+    enter_phase("Preflight, Docker & Database")
+    load_playbooks()
+    if not resuming:
+        require_clean_tree("before starting a new run")
+    preflight(jira_key)
+    if "baseline_untracked" not in ck["meta"]:
+        ck["meta"]["baseline_untracked"] = untracked_files()
+        save_ck()
     ensure_env_files()
     await ensure_docker_and_db()
-    mark_done("env files + docker + postgres containers")
+    mark_done("preflight + env files + docker + postgres containers")
 
     # 1. Architect
     enter_phase("Architect")
@@ -340,6 +511,7 @@ async def pipeline(scope):
     plan["branch_name"] = branch_name
     ensure_gitflow_branch(branch_name, base_branch)
     state["branch"] = branch_name
+    ck["meta"]["branch"] = branch_name
     mark_done(f"architect plan + branch {branch_name}")
     log("Gitflow branch ready:", branch_name, f"(from origin/{base_branch}) -", plan["summary"])
 
@@ -373,6 +545,28 @@ async def pipeline(scope):
         mark_done("qa red")
         log("QA (Red):", qa_red_report[:240])
 
+    # Developers keep one conversation across retries (like QA), so each retry
+    # builds on what they already read and changed instead of starting over.
+    backend_agent = (
+        agent(playbook("backend.md"), role="Backend Developer", model="inherit")
+        if run_backend else None
+    )
+    frontend_agent = (
+        agent(playbook("frontend.md"), role="Frontend Developer", model="inherit")
+        if run_frontend else None
+    )
+    briefed = {"backend": False, "frontend": False}
+
+    def dev_prompt(layer: str, n: int, full_context: str, fb_section: str, key: str) -> str:
+        if not briefed[layer]:
+            briefed[layer] = True
+            return f"""## Execution Context (attempt {n})
+- Branch: `{branch_name}`
+{full_context}{fb_section}{resume_context(key)}"""
+        return f"""## Retry (attempt {n})
+Your previous changes are still on `{branch_name}`. Fix the issues below without
+redoing finished work, then report what you changed in this attempt.{fb_section}{resume_context(key)}"""
+
     feedback = ""
     review_report = None
     qa_green_report = None
@@ -384,24 +578,21 @@ async def pipeline(scope):
         # 3. Backend & Frontend Developers
         enter_phase(f"Develop (attempt {n})")
         backend_report = "Skipped (no backend scope)."
-        if run_backend:
+        if backend_agent is not None:
+            key = f"backend:{attempt}"
             res = await run_step(
-                f"backend:{attempt}",
-                f"Backend Developer #{n}",
-                lambda: agent(
-                    f"""{playbook("backend.md")}
-
-## Execution Context
-- Branch: `{branch_name}`
-- Spec:
-{spec_block}
-- Architecture Plan:
-{plan_block}
-- QA Red Report:
-{qa_red_report}{fb_section}{resume_context(f"backend:{attempt}")}""",
+                key,
+                f"Backend Developer (attempt {n})",
+                lambda: backend_agent(
+                    dev_prompt(
+                        "backend",
+                        n,
+                        f"- Spec:\n{spec_block}\n- Architecture Plan:\n{plan_block}\n"
+                        f"- QA Red Report:\n{qa_red_report}",
+                        fb_section,
+                        key,
+                    ),
                     schema=REPORT_SCHEMA,
-                    role=f"Backend Developer #{n}",
-                    model="inherit",
                 ),
             )
             backend_report = res["report"]
@@ -409,26 +600,21 @@ async def pipeline(scope):
             log("Backend:", backend_report[:240])
 
         frontend_report = "Skipped (no frontend scope)."
-        if run_frontend:
+        if frontend_agent is not None:
+            key = f"frontend:{attempt}"
             res = await run_step(
-                f"frontend:{attempt}",
-                f"Frontend Developer #{n}",
-                lambda: agent(
-                    f"""{playbook("frontend.md")}
-
-## Execution Context
-- Branch: `{branch_name}`
-- Spec:
-{spec_block}
-- Architecture Plan:
-{plan_block}
-- QA Red Report:
-{qa_red_report}
-- Backend Report:
-{backend_report}{fb_section}{resume_context(f"frontend:{attempt}")}""",
+                key,
+                f"Frontend Developer (attempt {n})",
+                lambda: frontend_agent(
+                    dev_prompt(
+                        "frontend",
+                        n,
+                        f"- Spec:\n{spec_block}\n- Architecture Plan:\n{plan_block}\n"
+                        f"- QA Red Report:\n{qa_red_report}",
+                        f"\n- Backend Report (this attempt):\n{backend_report}{fb_section}",
+                        key,
+                    ),
                     schema=REPORT_SCHEMA,
-                    role=f"Frontend Developer #{n}",
-                    model="inherit",
                 ),
             )
             frontend_report = res["report"]
@@ -469,6 +655,7 @@ async def pipeline(scope):
 
         # 5. Code Review
         enter_phase(f"Code Review (attempt {n})")
+        task_files_block = "\n".join(f"  - {f}" for f in all_task_files(base_branch)) or "  (none)"
         review_report = await run_step(
             f"review:{attempt}",
             f"Code Review Agent #{n}",
@@ -478,6 +665,8 @@ async def pipeline(scope):
 ## Execution Context
 - Branch: `{branch_name}`
 - Base branch: `{base_branch}`
+- Task files (authoritative list, includes new untracked files that `git diff` does not show):
+{task_files_block}
 - QA Green Report: {json.dumps(qa_green_report, ensure_ascii=False)}{resume_context(f"review:{attempt}")}""",
                 schema=with_human(
                     {
@@ -514,24 +703,25 @@ async def pipeline(scope):
             )
         feedback = "\n\n".join(combined_issues)
 
-    if qa_agent is not None:
-        del qa_agent
-
-    # 6. PR & Jira Summary
-    enter_phase("PR & Jira Summary")
+    # 6. Commit & push (deterministic), PR description, PR creation, Jira comment
+    enter_phase("Commit, PR & Jira")
     all_passed = bool(review_report and review_report["passed"]) and (
         True if not run_qa else bool(qa_green_report and qa_green_report["passed"])
     )
     pr_title = f"{f'[{jira_key}] ' if jira_key else ''}{default_branch_type}: {spec['title']}"
+    commit_type = COMMIT_TYPES.get(default_branch_type, "feat")
+    commit_message = [f"{commit_type}: {spec['title']}"]
+    if jira_key:
+        commit_message.append(f"Refs: {jira_key}")
 
-    pr_result = await run_step(
-        "pr",
-        "PR Agent",
-        lambda: agent(
-            f"""{playbook("pr.md")}
+    pushed = commit_and_push(branch_name, base_branch, commit_message)
+    notes: list[str] = []
+    if pushed["blocked"]:
+        notes.append("Not committed (sensitive file names): " + ", ".join(pushed["blocked"]))
+    mark_done("commit + push")
 
-## Execution Context
-- Branch: `{branch_name}`
+    pr_agent = agent(playbook("pr.md"), role="PR Agent", model="flash")
+    pr_context = f"""- Branch: `{branch_name}`
 - Base branch: `{base_branch}`
 - Draft PR (`all_passed={all_passed}`): {not all_passed}
 - PR Title: `{pr_title}`
@@ -539,13 +729,20 @@ async def pipeline(scope):
 - Spec:
 {spec_block}
 - QA Green Report: {json.dumps(qa_green_report, ensure_ascii=False)}
-- Code Review Report: {json.dumps(review_report, ensure_ascii=False)}{resume_context("pr")}""",
+- Code Review Report: {json.dumps(review_report, ensure_ascii=False)}"""
+
+    summary = await run_step(
+        "pr_summary",
+        "PR Agent",
+        lambda: pr_agent(
+            f"""## Phase 1: PR description
+The changes are already committed and pushed. Inspect them with
+`git diff --stat origin/{base_branch}...HEAD` and `git diff origin/{base_branch}...HEAD`.
+{pr_context}{resume_context("pr_summary")}""",
             schema=with_human(
                 {
                     "type": "object",
                     "properties": {
-                        "pr_url": {"type": "string"},
-                        "jira_comment_posted": {"type": "boolean"},
                         "overview": {"type": "string"},
                         "file_summaries": {
                             "type": "array",
@@ -558,18 +755,63 @@ async def pipeline(scope):
                                 "required": ["file", "reason"],
                             },
                         },
-                        "notes": {"type": "string"},
+                        "pr_body": {"type": "string"},
                     },
-                    "required": ["pr_url", "jira_comment_posted", "overview", "file_summaries"],
+                    "required": ["overview", "file_summaries", "pr_body"],
                 }
             ),
-            role="PR Agent",
-            model="flash",
         ),
     )
-    mark_done("pr")
+    if not summary["pr_body"].strip():
+        raise RuntimeError("PR Agent returned an empty PR body.")
+
+    pr_url = (ck["results"].get("pr_open") or {}).get("pr_url")
+    if not pr_url:
+        pr_url = open_or_get_pr(branch_name, base_branch, pr_title, summary["pr_body"],
+                                draft=not all_passed)
+        ck["results"]["pr_open"] = {"pr_url": pr_url}
+        save_ck()
+    mark_done(f"pr opened ({pr_url})")
+    log("PR:", pr_url)
+
+    jira_comment_posted = False
+    if jira_key:
+        file_lines = "\n".join(f"- {s['file']}: {s['reason']}" for s in summary["file_summaries"])
+        jira = await run_step(
+            "jira",
+            "PR Agent",
+            lambda: pr_agent(
+                f"""## Phase 2: Jira comment
+- Jira key: `{jira_key}`
+- PR URL: {pr_url}
+- Overview: {summary["overview"]}
+- Per-file summary:
+{file_lines}{resume_context("jira")}""",
+                schema=with_human(
+                    {
+                        "type": "object",
+                        "properties": {
+                            "jira_comment_posted": {"type": "boolean"},
+                            "notes": {"type": "string"},
+                        },
+                        "required": ["jira_comment_posted"],
+                    }
+                ),
+            ),
+        )
+        jira_comment_posted = bool(jira["jira_comment_posted"])
+        if jira.get("notes"):
+            notes.append(jira["notes"])
+        mark_done("jira comment")
+
     log("Tokens used (pipeline):", tokens_used(scope))
-    return pr_result
+    return {
+        "pr_url": pr_url,
+        "jira_comment_posted": jira_comment_posted,
+        "overview": summary["overview"],
+        "file_summaries": summary["file_summaries"],
+        "notes": " | ".join(notes),
+    }
 
 
 try:
@@ -579,7 +821,6 @@ try:
         max_agents=budget["max_agents"],
         max_seconds=budget["max_seconds"],
     )
-    result.pop("needs_human", None)
     CHECKPOINT.unlink(missing_ok=True)
     print(json.dumps(result, ensure_ascii=False, indent=2))
 except HumanActionRequired as exc:
