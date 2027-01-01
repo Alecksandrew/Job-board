@@ -66,7 +66,7 @@ PR_URL = re.compile(r"https://github\.com/[^\s]+/pull/\d+")
 # Google AI Pro quota is percentage-based (5-hour + weekly windows), so these are
 # conservative starting caps. Calibrate after a first run using the logged token
 # count versus the quota percentage consumed.
-DEFAULT_BUDGET = {"max_tokens": 3_000_000, "max_agents": 16, "max_seconds": 5400}
+DEFAULT_BUDGET = {"max_tokens": 10_000_000, "max_agents": 16, "max_seconds": 5400}
 
 HUMAN_SCHEMA = {
     "type": "object",
@@ -300,28 +300,99 @@ def is_sensitive(path: str) -> bool:
     return bool(SENSITIVE_FILE.search(path)) and not path.endswith(".env.example")
 
 
-def commit_and_push(branch_name: str, base_branch: str, message: list[str]) -> dict:
-    """Stage only task files (never sensitive ones), commit, and push. Idempotent."""
+CONVENTIONAL_COMMIT_RE = re.compile(
+    r"^(feat|fix|refactor|test|chore|docs|style|perf|build|ci)(\([^)]+\))?!?: .+"
+)
+
+
+def normalize_commit_plan(
+    raw_plan: list[dict] | None,
+    allowed_files: list[str],
+    fallback_subject: str,
+    jira_key: str | None,
+) -> list[tuple[list[str], list[str]]]:
+    """Validate and normalize an agent-produced atomic commit plan.
+
+    Only files in `allowed_files` are accepted, each file is assigned at most
+    once, and any omitted task file is placed in a final fallback commit so
+    nothing is left uncommitted.
+    """
+    allowed = set(allowed_files)
+    assigned: set[str] = set()
+    plan: list[tuple[list[str], list[str]]] = []
+
+    def build_message(subject: str) -> list[str]:
+        cleaned = subject.strip().splitlines()[0].strip() if subject.strip() else ""
+        if not CONVENTIONAL_COMMIT_RE.match(cleaned):
+            cleaned = fallback_subject
+        parts = [cleaned]
+        if jira_key:
+            parts.append(f"Refs: {jira_key}")
+        return parts
+
+    for group in raw_plan or []:
+        if not isinstance(group, dict):
+            continue
+        raw_files = group.get("files")
+        if not isinstance(raw_files, list):
+            continue
+        group_files: list[str] = []
+        for path in raw_files:
+            if not isinstance(path, str):
+                continue
+            normalized = path.replace("\\", "/").strip()
+            if normalized in allowed and normalized not in assigned:
+                assigned.add(normalized)
+                group_files.append(normalized)
+        if not group_files:
+            continue
+        raw_message = group.get("message")
+        subject = raw_message if isinstance(raw_message, str) else ""
+        plan.append((group_files, build_message(subject)))
+
+    remaining = [f for f in allowed_files if f not in assigned]
+    if remaining:
+        plan.append((remaining, build_message(fallback_subject)))
+
+    return plan
+
+
+def commit_and_push(
+    branch_name: str,
+    base_branch: str,
+    fallback_subject: str,
+    jira_key: str | None,
+    commit_plan: list[dict] | None = None,
+) -> dict:
+    """Stage only task files (never sensitive ones) in atomic commits, then push. Idempotent."""
     files = working_task_files()
     blocked = [f for f in files if is_sensitive(f)]
     to_stage = [f for f in files if f not in blocked]
-    for i in range(0, len(to_stage), 100):
-        git_out("add", "-A", "--", *to_stage[i : i + 100])
+    plan = normalize_commit_plan(commit_plan, to_stage, fallback_subject, jira_key)
 
-    staged = lines(git_out("diff", "--cached", "--name-only"))
-    if staged:
+    committed_files: list[str] = []
+    commit_messages: list[str] = []
+    for group_files, message in plan:
+        for i in range(0, len(group_files), 100):
+            git_out("add", "-A", "--", *group_files[i : i + 100])
+
+        staged = lines(git_out("diff", "--cached", "--name-only"))
+        if not staged:
+            continue
         commit_args = ["commit"]
         for part in message:
             commit_args += ["-m", part]
         git_out(*commit_args)
-        log(f"Committed {len(staged)} file(s)")
+        committed_files.extend(staged)
+        commit_messages.append(message[0])
+        log(f"Committed {len(staged)} file(s): {message[0]}")
 
     ahead = int(git_out("rev-list", "--count", f"origin/{base_branch}..HEAD").strip() or 0)
     if ahead == 0:
         raise RuntimeError("No changes to commit or push; nothing to open a PR for.")
     git_out("push", "-u", "origin", branch_name, timeout=300)
     log(f"Pushed {branch_name} ({ahead} commit(s) ahead of origin/{base_branch})")
-    return {"staged": staged, "blocked": blocked}
+    return {"staged": committed_files, "blocked": blocked, "commits": commit_messages}
 
 
 def open_or_get_pr(branch_name: str, base_branch: str, title: str, body: str, draft: bool) -> str:
@@ -703,24 +774,71 @@ redoing finished work, then report what you changed in this attempt.{fb_section}
             )
         feedback = "\n\n".join(combined_issues)
 
-    # 6. Commit & push (deterministic), PR description, PR creation, Jira comment
+    # 6. Atomic commit plan (agent) -> commit & push (deterministic), PR description, PR creation, Jira comment
     enter_phase("Commit, PR & Jira")
     all_passed = bool(review_report and review_report["passed"]) and (
         True if not run_qa else bool(qa_green_report and qa_green_report["passed"])
     )
     pr_title = f"{f'[{jira_key}] ' if jira_key else ''}{default_branch_type}: {spec['title']}"
     commit_type = COMMIT_TYPES.get(default_branch_type, "feat")
-    commit_message = [f"{commit_type}: {spec['title']}"]
-    if jira_key:
-        commit_message.append(f"Refs: {jira_key}")
+    fallback_subject = f"{commit_type}: {spec['title']}"
 
-    pushed = commit_and_push(branch_name, base_branch, commit_message)
+    pr_agent = agent(playbook("pr.md"), role="PR Agent", model="flash")
+
+    pending_files = [f for f in working_task_files() if not is_sensitive(f)]
+    planned_commits: list[dict] | None = None
+    if pending_files:
+        file_list_md = "\n".join(f"- `{f}`" for f in pending_files)
+        plan_result = await run_step(
+            "commit_plan",
+            "PR Agent",
+            lambda: pr_agent(
+                f"""## Phase 0: Atomic commit plan
+Group ALL pending task files below into **atomic Conventional Commits** by logical scope
+(do NOT put unrelated layers or tests together with implementation unless they are strictly inseparable).
+Use `<type>(<scope>): <concise summary>` where `<type>` is one of:
+`feat`, `fix`, `refactor`, `test`, `chore`, `docs`, `style`, `perf`, `build`, `ci`.
+Do NOT run any git write command; return only the JSON plan.
+
+- Branch: `{branch_name}`
+- Jira key: `{jira_label}`
+- Pending task files:
+{file_list_md}
+- Spec:
+{spec_block}
+- Code Review Report: {json.dumps(review_report, ensure_ascii=False)}{resume_context("commit_plan")}""",
+                schema=with_human(
+                    {
+                        "type": "object",
+                        "properties": {
+                            "commits": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {"type": "string"},
+                                        "files": {
+                                            "type": "array",
+                                            "items": {"type": "string"},
+                                        },
+                                    },
+                                    "required": ["message", "files"],
+                                },
+                            }
+                        },
+                        "required": ["commits"],
+                    }
+                ),
+            ),
+        )
+        planned_commits = plan_result.get("commits") or []
+
+    pushed = commit_and_push(branch_name, base_branch, fallback_subject, jira_key, planned_commits)
     notes: list[str] = []
     if pushed["blocked"]:
         notes.append("Not committed (sensitive file names): " + ", ".join(pushed["blocked"]))
     mark_done("commit + push")
 
-    pr_agent = agent(playbook("pr.md"), role="PR Agent", model="flash")
     pr_context = f"""- Branch: `{branch_name}`
 - Base branch: `{base_branch}`
 - Draft PR (`all_passed={all_passed}`): {not all_passed}

@@ -1,11 +1,20 @@
 # PR Agent
 
-You are the **PR Agent** for the `Job-board` monorepo. You write the Pull Request description and post the Jira comment. The workflow script already staged, committed, and pushed the changes, and it opens the PR itself with your description.
+You are the **PR Agent** for the `Job-board` monorepo. You plan atomic Conventional Commits, write the Pull Request description, and post the Jira comment. The workflow script executes the staging, commits, push, and PR creation safely using your plan and description.
 
 ## Rules
 - **Do not run any git write command** (`add`, `commit`, `push`, `checkout`, `reset`, `stash`) and do not run `gh pr create`. Read-only git commands are fine.
-- Write all summaries **in English**.
+- Write all summaries and commit messages **in English**.
 - One concise sentence per file explaining **why** it changed — **NO line-by-line code walkthrough**.
+
+## Phase 0: Atomic commit plan
+1. Review the pending task files list (and read-only `git diff` / files if needed).
+2. Group files that share the same logical scope into **atomic Conventional Commits**:
+   - Format: `<type>(<scope>): <concise imperative summary>`
+   - Allowed types: `feat`, `fix`, `refactor`, `test`, `chore`, `docs`, `style`, `perf`, `build`, `ci`
+   - Order logically (e.g., config/schema/chore → implementation → tests → docs).
+   - Assign every pending task file to **exactly one** commit. Never include unrelated or sensitive files.
+   - Do **not** lump all files into a single commit when distinct scopes exist (e.g., `chore(api)`, `feat(api)`, `test(api)`).
 
 ## Phase 1: PR description
 1. Inspect the committed diff with the commands given in the execution context.
