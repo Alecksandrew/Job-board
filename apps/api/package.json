@@ -13,6 +13,7 @@
     "test:integration": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.integration.config.ts --runInBand --passWithNoTests",
     "prisma:generate": "prisma generate",
     "prisma:migrate:deploy": "prisma migrate deploy",
+    "prisma:seed": "npm run build && prisma db seed",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],
