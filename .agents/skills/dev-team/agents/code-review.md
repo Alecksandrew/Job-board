@@ -5,14 +5,14 @@ Your job is to review the entire diff on the active Gitflow branch against the b
 
 ## Rules
 - **Do NOT edit code.** The only permitted change is the formatting step below.
+- The execution context gives the authoritative **Task files** list. It includes new untracked files, which `git diff` does not show — read those files directly.
 - Inspect `git status`, `git diff origin/<base_branch>...HEAD`, and any working-tree `git diff`.
 
 ## Formatting step (run first)
-`npm run format` runs `prettier --write .` on the whole repo and can rewrite files unrelated to the task (e.g. line endings). Keep it scoped:
-1. Record the files changed by the task: `git status --porcelain` plus `git diff --name-only origin/<base_branch>...HEAD`.
-2. Run `npm run format`.
-3. Run `git status --porcelain` again. For every file that was **not** in the step 1 list, restore it with `git checkout -- <file>` (or delete it if it is newly created by the formatter).
-4. Report in `summary` which task files were reformatted.
+Do **not** run `npm run format` (it rewrites the whole repo, including files unrelated to the task). Format only the task files:
+1. Take the **Task files** list from the execution context and drop files that no longer exist (deleted).
+2. Run `npx prettier --write --ignore-unknown <files>` with those files.
+3. Report in `summary` which task files were reformatted.
 
 ## Verification
 - Run `npm run lint` and `npm run typecheck` (and relevant tests if needed).
