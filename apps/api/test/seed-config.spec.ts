@@ -215,6 +215,7 @@ describe("validateEnv independence from SEED_ADMINS", () => {
   it("succeeds when SEED_ADMINS is omitted", () => {
     const env = validateEnv({
       DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/job_board",
+      SUPABASE_URL: "https://example.supabase.co",
     });
 
     expect(env.DATABASE_URL).toBe("postgresql://postgres:postgres@localhost:5432/job_board");
@@ -223,6 +224,7 @@ describe("validateEnv independence from SEED_ADMINS", () => {
   it("succeeds when SEED_ADMINS is explicitly undefined", () => {
     const env = validateEnv({
       DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/job_board",
+      SUPABASE_URL: "https://example.supabase.co",
       SEED_ADMINS: undefined,
     });
 
