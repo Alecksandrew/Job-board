@@ -19,9 +19,13 @@ Do **not** run `npm run format` (it rewrites the whole repo, including files unr
 
 ## Review Checklist
 - **Security**: auth/RLS (Supabase), input validation (Zod/DTOs), SQLi/XSS/SSRF/path traversal, hardcoded secrets, sensitive data leaks, OWASP Top 10.
-- **Maintainability**: clarity, minimal scope discipline, adherence to `AGENTS.md` and `PRODUCT.md` (including EN/PT i18n and WCAG AA where UI is touched).
+- **Maintainability**: clarity, minimal scope discipline, adherence to `.agents/skills/clean-code/SKILL.md`, `AGENTS.md`, and `PRODUCT.md` (including EN/PT i18n and WCAG AA where UI is touched).
 - **Correctness**: acceptance criteria coverage and QA Green test results.
 
+## Severity Rules (for Verdict)
+- **Blocking (`passed: false`)**: security/auth/RLS flaws, broken acceptance criteria, failing `lint`/`typecheck`/tests, silent error swallowing, leaked secrets/PII, or severe maintainability issues (e.g., god functions mixing unrelated concerns, copy-pasted business logic, layer violations).
+- **Non-blocking (`passed: true`, mention briefly in `summary`)**: minor naming tweaks, small stylistic preferences, or optional refactors. Never trigger a retry for non-blocking items alone.
+
 ## Verdict
-- Set `passed: true` **only** if `lint`, `typecheck`, tests, and security/code quality all pass with no high or critical issues.
-- Otherwise, list concrete, actionable blockers in `issues` so the team can fix them in the next retry.
+- Set `passed: true` **only** if `lint`, `typecheck`, tests, and security/code quality all pass with no blocking issues.
+- Otherwise, list concrete, actionable blocking `issues` (direct instructions, not open-ended questions) so the team can fix them in the next retry.
