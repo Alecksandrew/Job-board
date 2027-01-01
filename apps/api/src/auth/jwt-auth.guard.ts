@@ -7,12 +7,15 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { Reflector } from "@nestjs/core";
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { z } from "zod";
 import type { Env } from "../config/env.validation";
-import type { AuthenticatedRequest, AuthenticatedUser } from "./auth.types";
+import type { AuthenticatedRequest, ValidatedJwtClaims } from "./auth.types";
+import { AuthUserService } from "./auth-user.service";
 import { IS_PUBLIC_KEY } from "./public.decorator";
 
 // Require ASCII space(s) after scheme so tabs or extra trailing segments are rejected.
 const BEARER_HEADER_PATTERN = /^bearer +(\S+)$/i;
+const uuidSchema = z.uuid();
 
 function extractBearerToken(authorization: string | string[] | undefined): string | null {
   if (typeof authorization !== "string") {
@@ -32,24 +35,18 @@ function getNonEmptyString(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function buildAuthenticatedUser(payload: JWTPayload): AuthenticatedUser {
-  const sub = getNonEmptyString(payload.sub);
-  if (!sub) {
+function extractIdentityClaims(payload: JWTPayload): ValidatedJwtClaims {
+  const rawSub = getNonEmptyString(payload.sub);
+  const email = getNonEmptyString(payload.email);
+
+  if (!rawSub || !email || !uuidSchema.safeParse(rawSub).success) {
     throw new UnauthorizedException("Invalid or expired authentication token");
   }
 
-  const user: AuthenticatedUser = { sub };
-  const email = getNonEmptyString(payload.email);
-  const role = getNonEmptyString(payload.role);
-
-  if (email !== undefined) {
-    user.email = email;
-  }
-  if (role !== undefined) {
-    user.role = role;
-  }
-
-  return user;
+  return {
+    id: rawSub.toLowerCase(),
+    email,
+  };
 }
 
 @Injectable()
@@ -61,6 +58,7 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     configService: ConfigService<Env, true>,
+    private readonly authUserService: AuthUserService,
   ) {
     const supabaseUrl = configService.get("SUPABASE_URL", { infer: true });
     this.issuer = `${supabaseUrl}/auth/v1`;
@@ -83,6 +81,7 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException("Missing or malformed authorization header");
     }
 
+    let claims: ValidatedJwtClaims;
     try {
       const { payload } = await jwtVerify(token, this.jwks, {
         issuer: this.issuer,
@@ -90,13 +89,16 @@ export class JwtAuthGuard implements CanActivate {
         algorithms: ["ES256", "RS256"],
       });
 
-      request.user = buildAuthenticatedUser(payload);
-      return true;
+      claims = extractIdentityClaims(payload);
     } catch (error) {
       if (error instanceof UnauthorizedException) {
         throw error;
       }
       throw new UnauthorizedException("Invalid or expired authentication token");
     }
+
+    // Run DB provisioning outside JWT error handling so 409 conflicts and 500 DB errors are not masked as 401.
+    request.user = await this.authUserService.provisionOrLoadUser(claims);
+    return true;
   }
 }
