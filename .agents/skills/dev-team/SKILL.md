@@ -69,7 +69,7 @@ Pass `null` for `jira_key` when no issue exists. `base_branch` defaults to `"mai
 
 `args` also accepts:
 
-- `budget` (`max_tokens`, `max_agents`, `max_seconds`). Defaults: 3,000,000 tokens (including cache reads), 16 agents, 5400 seconds. Google AI Pro quota is percentage-based (5-hour and weekly windows), so these are conservative starting caps; calibrate them against the quota percentage a first run consumes.
+- `budget` (`max_tokens`, `max_agents`, `max_seconds`). Defaults: 10,000,000 tokens (including cache reads), 16 agents, 5400 seconds. Google AI Pro quota is percentage-based (5-hour and weekly windows), so these are conservative starting caps; calibrate them against the quota percentage a first run consumes.
 - `resume` (boolean) and `human_notes` (string), used only to continue after a stop (see below).
 
 Execution order in [workflow.py](./workflow.py):
@@ -83,8 +83,9 @@ Execution order in [workflow.py](./workflow.py):
 6. Code Review (`model="pro"`): receives the authoritative task file list (including new untracked files), runs Prettier only on those files, then checks the diff, security, `npm run lint`, `npm run typecheck`, and acceptance criteria. Returns `{ passed, summary, issues }`.
 7. Retry loop: steps 4-6 repeat up to `max_retries + 1` total runs. If QA Green or Code Review fails, the accumulated issues are injected into the next developer turn. QA Red is not repeated.
 8. Commit, PR, and Jira:
-   - The script stages only task files (changes vs `HEAD` plus untracked files created during the run), skips sensitive names (`.env*` except `.env.example`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`), commits with a conventional message (`feat|fix|refactor|chore: <title>`, `Refs: <jira_key>`), and pushes.
-   - PR Agent (`model="flash"`, no git write access) writes the PR body and per-file summary in Portuguese.
+   - PR Agent (`model="flash"`, no git write access) runs **Phase 0** to plan atomic Conventional Commits (`<type>(<scope>): <summary>`), grouping files by logical scope.
+   - The script validates the plan (only task files, never sensitive names such as `.env*` except `.env.example`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`; any omitted file goes into a fallback commit), executes each atomic commit with `Refs: <jira_key>`, and pushes.
+   - The same PR Agent writes the PR body and per-file summary in English.
    - The script opens the PR with `gh pr create --base <base_branch>` (reusing an existing PR for the branch) and fails if no PR URL comes back.
    - The same PR Agent posts the Jira comment via `twg` when `jira_key` is set.
 
