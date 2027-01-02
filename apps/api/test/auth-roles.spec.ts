@@ -1,5 +1,4 @@
 import "reflect-metadata";
-import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
   Body,
@@ -14,7 +13,6 @@ import {
 } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { NestFactory, Reflector } from "@nestjs/core";
-import { SignJWT, exportJWK, generateKeyPair, type JWK, type KeyLike } from "jose";
 import { AuthModule } from "../src/auth/auth.module";
 import type { AuthenticatedUser } from "../src/auth/auth.types";
 import { AuthUserService } from "../src/auth/auth-user.service";
@@ -24,7 +22,16 @@ import { ROLES_KEY, Roles } from "../src/auth/roles.decorator";
 import { RolesGuard } from "../src/auth/roles.guard";
 import { validateEnv } from "../src/config/env.validation";
 import { UserRole } from "../src/generated/prisma/enums";
-import { PrismaService } from "../src/prisma/prisma.service";
+import type { PrismaService } from "../src/prisma/prisma.service";
+import { signTestJwt, startJwksTestServer, type JwksTestServer } from "./helpers/jwks-test-server";
+import {
+  attachMockPrismaUser,
+  createInMemoryPrismaUserMock,
+  createMockPrismaUserDelegate,
+  expectNoUserQueries,
+  stubPrismaLifecycle,
+  type MockUserDelegate,
+} from "./helpers/mock-prisma-user";
 
 const ES256_KID = "auth-roles-es256-key";
 const DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/job_board";
@@ -141,32 +148,12 @@ class MisconfiguredController {
   }
 }
 
-interface MockUserDelegate {
-  findUnique: jest.Mock<Promise<AuthenticatedUser | null>, [unknown]>;
-  create: jest.Mock<Promise<AuthenticatedUser>, [unknown]>;
-  update: jest.Mock<Promise<AuthenticatedUser>, [unknown]>;
-}
-
-function createMockPrismaUser(): MockUserDelegate {
-  return {
-    findUnique: jest.fn<Promise<AuthenticatedUser | null>, [unknown]>(),
-    create: jest.fn<Promise<AuthenticatedUser>, [unknown]>(),
-    update: jest.fn<Promise<AuthenticatedUser>, [unknown]>(),
-  };
-}
-
-function expectNoUserQueries(delegate: MockUserDelegate): void {
-  expect(delegate.findUnique).not.toHaveBeenCalled();
-  expect(delegate.create).not.toHaveBeenCalled();
-  expect(delegate.update).not.toHaveBeenCalled();
-}
-
 describe("AuthUserService", () => {
   let mockUser: MockUserDelegate;
   let service: AuthUserService;
 
   beforeEach(() => {
-    mockUser = createMockPrismaUser();
+    mockUser = createMockPrismaUserDelegate();
     const prisma = { user: mockUser } as unknown as PrismaService;
     service = new AuthUserService(prisma);
   });
@@ -434,97 +421,33 @@ describe("@Roles() metadata and RolesGuard unit behavior", () => {
 });
 
 describe("@CurrentUser(), @Roles(), and RolesGuard HTTP behavior", () => {
-  let onModuleInitSpy: jest.SpyInstance;
-  let onModuleDestroySpy: jest.SpyInstance;
-  let jwksServer: Server;
-  let jwksBaseUrl: string;
-  let issuer: string;
-  let privateKey: KeyLike;
+  const mockPrisma = createInMemoryPrismaUserMock();
+  const mockUser = mockPrisma.delegate;
+  const usersStore = mockPrisma.users;
+
+  let prismaLifecycle: { restore: () => void };
+  let jwks: JwksTestServer;
   let app: INestApplication;
   let apiUrl: string;
-  let mockUser: MockUserDelegate;
-  let usersStore: Map<string, AuthenticatedUser>;
 
   async function signUserJwt(
     sub: string,
     email: string,
     extraClaims: Record<string, unknown> = {},
   ): Promise<string> {
-    return new SignJWT({ email, ...extraClaims })
-      .setProtectedHeader({ alg: "ES256", kid: ES256_KID })
-      .setIssuer(issuer)
-      .setAudience("authenticated")
-      .setSubject(sub)
-      .setIssuedAt()
-      .setExpirationTime("5m")
-      .sign(privateKey);
-  }
-
-  function resetMockStore(): void {
-    usersStore.clear();
-    mockUser.findUnique.mockReset();
-    mockUser.create.mockReset();
-    mockUser.update.mockReset();
-
-    mockUser.findUnique.mockImplementation(async (args: unknown) => {
-      const { where } = args as { where: { id: string } };
-      const existing = usersStore.get(where.id);
-      return existing ? { ...existing } : null;
-    });
-    mockUser.create.mockImplementation(async (args: unknown) => {
-      const { data } = args as { data: AuthenticatedUser };
-      const row: AuthenticatedUser = { id: data.id, email: data.email, role: data.role };
-      usersStore.set(row.id, row);
-      return { ...row };
-    });
-    mockUser.update.mockImplementation(async (args: unknown) => {
-      const { where, data } = args as { where: { id: string }; data: Partial<AuthenticatedUser> };
-      const existing = usersStore.get(where.id);
-      if (!existing) {
-        throw new Error("Mock record not found");
-      }
-      const next: AuthenticatedUser = {
-        id: existing.id,
-        email: data.email ?? existing.email,
-        role: data.role ?? existing.role,
-      };
-      usersStore.set(next.id, next);
-      return { ...next };
+    return signTestJwt({
+      privateKey: jwks.es256PrivateKey,
+      alg: "ES256",
+      kid: ES256_KID,
+      issuer: jwks.issuer,
+      sub,
+      claims: { email, ...extraClaims },
     });
   }
 
   beforeAll(async () => {
-    onModuleInitSpy = jest.spyOn(PrismaService.prototype, "onModuleInit").mockResolvedValue();
-    onModuleDestroySpy = jest.spyOn(PrismaService.prototype, "onModuleDestroy").mockResolvedValue();
-
-    const pair = await generateKeyPair("ES256");
-    privateKey = pair.privateKey;
-    const jwk: JWK = {
-      ...(await exportJWK(pair.publicKey)),
-      kid: ES256_KID,
-      use: "sig",
-      alg: "ES256",
-    };
-    const jwksBody = JSON.stringify({ keys: [jwk] });
-
-    jwksServer = createServer((req, res) => {
-      if (req.method === "GET" && req.url === "/auth/v1/.well-known/jwks.json") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(jwksBody);
-        return;
-      }
-      res.writeHead(404);
-      res.end();
-    });
-    await new Promise<void>((resolve) => {
-      jwksServer.listen(0, "127.0.0.1", () => resolve());
-    });
-    jwksBaseUrl = `http://127.0.0.1:${(jwksServer.address() as AddressInfo).port}`;
-    issuer = `${jwksBaseUrl}/auth/v1`;
-
-    usersStore = new Map<string, AuthenticatedUser>();
-    mockUser = createMockPrismaUser();
-    resetMockStore();
+    prismaLifecycle = stubPrismaLifecycle();
+    jwks = await startJwksTestServer({ es256Kid: ES256_KID });
 
     @Module({
       imports: [
@@ -536,7 +459,7 @@ describe("@CurrentUser(), @Roles(), and RolesGuard HTTP behavior", () => {
           validate: () =>
             validateEnv({
               DATABASE_URL,
-              SUPABASE_URL: jwksBaseUrl,
+              SUPABASE_URL: jwks.baseUrl,
             }),
         }),
         AuthModule,
@@ -551,29 +474,20 @@ describe("@CurrentUser(), @Roles(), and RolesGuard HTTP behavior", () => {
     class TestRolesModule {}
 
     app = await NestFactory.create(TestRolesModule, { logger: false });
-    Object.defineProperty(app.get(PrismaService), "user", {
-      value: mockUser,
-      configurable: true,
-      writable: true,
-    });
+    attachMockPrismaUser(app, mockUser);
     app.setGlobalPrefix("api");
     await app.listen(0, "127.0.0.1");
     apiUrl = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
   });
 
   beforeEach(() => {
-    resetMockStore();
+    mockPrisma.reset();
   });
 
   afterAll(async () => {
     await app?.close();
-    onModuleInitSpy?.mockRestore();
-    onModuleDestroySpy?.mockRestore();
-    if (jwksServer) {
-      await new Promise<void>((resolve, reject) => {
-        jwksServer.close((err) => (err ? reject(err) : resolve()));
-      });
-    }
+    prismaLifecycle?.restore();
+    await jwks?.close();
   });
 
   it("injects full user and individual id/email/role properties via @CurrentUser()", async () => {
