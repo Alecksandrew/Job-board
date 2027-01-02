@@ -3,20 +3,21 @@ import { UserRole } from "../generated/prisma/enums";
 import { PrismaService } from "../prisma/prisma.service";
 import type { AuthenticatedUser, ValidatedJwtClaims } from "./auth.types";
 
-const USER_SELECT = {
+const AUTHENTICATED_USER_SELECT = {
   id: true,
   email: true,
   role: true,
 } as const;
 
-const CONFLICT_MESSAGE = "User account conflicts with an existing record";
+const PRISMA_UNIQUE_VIOLATION_CODE = "P2002";
+const USER_ACCOUNT_CONFLICT_MESSAGE = "User account conflicts with an existing record";
 
-function isUniqueConstraintError(error: unknown): boolean {
+function isPrismaUniqueConstraintError(error: unknown): boolean {
   return (
     typeof error === "object" &&
     error !== null &&
     "code" in error &&
-    (error as { code?: unknown }).code === "P2002"
+    error.code === PRISMA_UNIQUE_VIOLATION_CODE
   );
 }
 
@@ -24,68 +25,73 @@ function isUniqueConstraintError(error: unknown): boolean {
 export class AuthUserService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async provisionOrLoadUser(claims: ValidatedJwtClaims): Promise<AuthenticatedUser> {
-    const existing = await this.findById(claims.id);
-    if (existing) {
-      if (existing.email === claims.email) {
-        return existing;
-      }
+  // Avoid prisma.user.upsert so steady-state reads never perform writes or touch `role`.
+  async syncUserFromClaims(jwtClaims: ValidatedJwtClaims): Promise<AuthenticatedUser> {
+    const persistedUser =
+      (await this.findUserById(jwtClaims.id)) ?? (await this.createUser(jwtClaims));
 
-      return this.syncUserEmail(claims.id, claims.email);
+    if (persistedUser.email === jwtClaims.email) {
+      return persistedUser;
     }
 
+    return this.updateEmail(persistedUser.id, jwtClaims.email);
+  }
+
+  private async createUser(jwtClaims: ValidatedJwtClaims): Promise<AuthenticatedUser> {
     try {
       return await this.prisma.user.create({
         data: {
-          id: claims.id,
-          email: claims.email,
+          id: jwtClaims.id,
+          email: jwtClaims.email,
           role: UserRole.USER,
         },
-        select: USER_SELECT,
+        select: AUTHENTICATED_USER_SELECT,
       });
     } catch (error) {
-      if (!isUniqueConstraintError(error)) {
+      if (!isPrismaUniqueConstraintError(error)) {
         throw error;
       }
 
-      const reloaded = await this.findById(claims.id);
-      if (!reloaded) {
-        throw new ConflictException(CONFLICT_MESSAGE);
-      }
-
-      if (reloaded.email === claims.email) {
-        return reloaded;
-      }
-
-      return this.syncUserEmail(claims.id, claims.email);
+      return this.recoverFromCreateConflict(jwtClaims.id);
     }
   }
 
-  private findById(id: string): Promise<AuthenticatedUser | null> {
-    return this.prisma.user.findUnique({
-      where: { id },
-      select: USER_SELECT,
-    });
+  // P2002 on create means either a concurrent first-request race on the same `id`
+  // (recoverable) or a unique `email` owned by a different user (409 Conflict).
+  private async recoverFromCreateConflict(userId: string): Promise<AuthenticatedUser> {
+    const concurrentlyCreatedUser = await this.findUserById(userId);
+    if (!concurrentlyCreatedUser) {
+      throw new ConflictException(USER_ACCOUNT_CONFLICT_MESSAGE);
+    }
+
+    return concurrentlyCreatedUser;
   }
 
-  private async syncUserEmail(id: string, email: string): Promise<AuthenticatedUser> {
+  private async updateEmail(userId: string, incomingEmail: string): Promise<AuthenticatedUser> {
     try {
       return await this.prisma.user.update({
-        where: { id },
-        data: { email },
-        select: USER_SELECT,
+        where: { id: userId },
+        data: { email: incomingEmail },
+        select: AUTHENTICATED_USER_SELECT,
       });
     } catch (error) {
-      if (!isUniqueConstraintError(error)) {
+      if (!isPrismaUniqueConstraintError(error)) {
         throw error;
       }
 
-      const reloaded = await this.findById(id);
-      if (reloaded && reloaded.email === email) {
-        return reloaded;
+      const latestPersistedUser = await this.findUserById(userId);
+      if (latestPersistedUser?.email === incomingEmail) {
+        return latestPersistedUser;
       }
 
-      throw new ConflictException(CONFLICT_MESSAGE);
+      throw new ConflictException(USER_ACCOUNT_CONFLICT_MESSAGE);
     }
+  }
+
+  private findUserById(userId: string): Promise<AuthenticatedUser | null> {
+    return this.prisma.user.findUnique({
+      where: { id: userId },
+      select: AUTHENTICATED_USER_SELECT,
+    });
   }
 }
