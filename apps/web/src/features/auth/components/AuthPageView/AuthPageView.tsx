@@ -2,9 +2,9 @@
 
 import { useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/navigation";
-import { sanitizeRedirectPath } from "../../schemas";
 import type { AuthService } from "../../services/authService/authService";
 import type { AuthErrorCode, AuthFieldName, AuthMode } from "../../types";
+import { sanitizeRedirectPath } from "../../utils/sanitizeRedirectPath/sanitizeRedirectPath";
 import { AuthCard } from "../AuthCard/AuthCard";
 
 export interface AuthPageViewProps {

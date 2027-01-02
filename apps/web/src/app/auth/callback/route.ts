@@ -6,16 +6,21 @@ export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
   const nextPath = sanitizeRedirectPath(searchParams.get("next"));
+  const failureRedirectUrl = `${origin}/login?error=oauthFailed`;
 
-  if (code) {
-    const supabase = await createSupabaseServerClient();
-    if (supabase) {
-      const { error } = await supabase.auth.exchangeCodeForSession(code);
-      if (!error) {
-        return NextResponse.redirect(`${origin}${nextPath}`);
-      }
-    }
+  if (!code) {
+    return NextResponse.redirect(failureRedirectUrl);
   }
 
-  return NextResponse.redirect(`${origin}/login?error=oauthFailed`);
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return NextResponse.redirect(failureRedirectUrl);
+  }
+
+  const { error } = await supabase.auth.exchangeCodeForSession(code);
+  if (error) {
+    return NextResponse.redirect(failureRedirectUrl);
+  }
+
+  return NextResponse.redirect(`${origin}${nextPath}`);
 }

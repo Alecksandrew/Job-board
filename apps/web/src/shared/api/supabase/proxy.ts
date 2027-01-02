@@ -1,12 +1,13 @@
 import { createServerClient } from "@supabase/ssr";
 import type { NextRequest, NextResponse } from "next/server";
-import { publicEnv } from "@/lib/env";
+import { publicEnv } from "@/shared/config/env";
+import { isSupabaseConfigured } from "./config";
 
 export async function updateSupabaseSession(
   request: NextRequest,
   response: NextResponse,
 ): Promise<NextResponse> {
-  if (!publicEnv.supabaseUrl || !publicEnv.supabaseAnonKey) {
+  if (!isSupabaseConfigured()) {
     return response;
   }
 

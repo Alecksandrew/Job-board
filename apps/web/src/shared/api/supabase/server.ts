@@ -1,10 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-import { publicEnv } from "@/lib/env";
+import { publicEnv } from "@/shared/config/env";
+import { isSupabaseConfigured } from "./config";
 
 export async function createSupabaseServerClient(): Promise<SupabaseClient | null> {
-  if (!publicEnv.supabaseUrl || !publicEnv.supabaseAnonKey) {
+  if (!isSupabaseConfigured()) {
     return null;
   }
 

@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from "@nestjs/common";
 import { UserRole } from "../generated/prisma/enums";
+import { isPrismaUniqueConstraintError } from "../prisma/prisma-errors";
 import { PrismaService } from "../prisma/prisma.service";
 import type { AuthenticatedUser, ValidatedJwtClaims } from "./auth.types";
 
@@ -9,17 +10,7 @@ const AUTHENTICATED_USER_SELECT = {
   role: true,
 } as const;
 
-const PRISMA_UNIQUE_VIOLATION_CODE = "P2002";
 const USER_ACCOUNT_CONFLICT_MESSAGE = "User account conflicts with an existing record";
-
-function isPrismaUniqueConstraintError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === PRISMA_UNIQUE_VIOLATION_CODE
-  );
-}
 
 @Injectable()
 export class AuthUserService {

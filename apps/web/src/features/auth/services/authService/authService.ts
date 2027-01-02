@@ -1,5 +1,10 @@
 import { createSupabaseBrowserClient } from "@/shared/api/supabase/client";
-import type { AuthActionResult, LoginCredentials, RegisterCredentials } from "../../types";
+import type {
+  AuthActionResult,
+  AuthErrorCode,
+  LoginCredentials,
+  RegisterCredentials,
+} from "../../types";
 import { mapAuthError } from "../../utils/mapAuthError/mapAuthError";
 
 export interface AuthClientAdapter {
@@ -29,31 +34,46 @@ export interface AuthService {
   signInWithGoogle: (redirectTo: string) => Promise<AuthActionResult>;
 }
 
+function mapOAuthError(error: unknown): AuthErrorCode {
+  const mapped = mapAuthError(error);
+  return mapped === "unknown" ? "oauthFailed" : mapped;
+}
+
+async function runAuthRequest(
+  getClient: () => AuthClientAdapter,
+  execute: (
+    auth: AuthClientAdapter,
+  ) => Promise<{ requiresEmailConfirmation: boolean; error: unknown }>,
+  resolveErrorCode: (error: unknown) => AuthErrorCode = mapAuthError,
+): Promise<AuthActionResult> {
+  try {
+    const { requiresEmailConfirmation, error } = await execute(getClient());
+    if (error) {
+      return { ok: false, errorCode: resolveErrorCode(error) };
+    }
+
+    return { ok: true, requiresEmailConfirmation };
+  } catch (error) {
+    return { ok: false, errorCode: resolveErrorCode(error) };
+  }
+}
+
 export function createAuthService(
   getClient: () => AuthClientAdapter = () => createSupabaseBrowserClient().auth,
 ): AuthService {
   return {
-    async signInWithEmail(credentials) {
-      try {
-        const auth = getClient();
+    signInWithEmail(credentials) {
+      return runAuthRequest(getClient, async (auth) => {
         const { error } = await auth.signInWithPassword({
           email: credentials.email,
           password: credentials.password,
         });
-
-        if (error) {
-          return { ok: false, errorCode: mapAuthError(error) };
-        }
-
-        return { ok: true, requiresEmailConfirmation: false };
-      } catch (error) {
-        return { ok: false, errorCode: mapAuthError(error) };
-      }
+        return { error, requiresEmailConfirmation: false };
+      });
     },
 
-    async signUpWithEmail(credentials) {
-      try {
-        const auth = getClient();
+    signUpWithEmail(credentials) {
+      return runAuthRequest(getClient, async (auth) => {
         const { data, error } = await auth.signUp({
           email: credentials.email,
           password: credentials.password,
@@ -64,44 +84,22 @@ export function createAuthService(
               : {}),
           },
         });
-
-        if (error) {
-          return { ok: false, errorCode: mapAuthError(error) };
-        }
-
-        return {
-          ok: true,
-          requiresEmailConfirmation: !data.session,
-        };
-      } catch (error) {
-        return { ok: false, errorCode: mapAuthError(error) };
-      }
+        return { error, requiresEmailConfirmation: !data.session };
+      });
     },
 
-    async signInWithGoogle(redirectTo) {
-      try {
-        const auth = getClient();
-        const { error } = await auth.signInWithOAuth({
-          provider: "google",
-          options: { redirectTo },
-        });
-
-        if (error) {
-          const mapped = mapAuthError(error);
-          return {
-            ok: false,
-            errorCode: mapped === "unknown" ? "oauthFailed" : mapped,
-          };
-        }
-
-        return { ok: true, requiresEmailConfirmation: false };
-      } catch (error) {
-        const mapped = mapAuthError(error);
-        return {
-          ok: false,
-          errorCode: mapped === "unknown" ? "oauthFailed" : mapped,
-        };
-      }
+    signInWithGoogle(redirectTo) {
+      return runAuthRequest(
+        getClient,
+        async (auth) => {
+          const { error } = await auth.signInWithOAuth({
+            provider: "google",
+            options: { redirectTo },
+          });
+          return { error, requiresEmailConfirmation: false };
+        },
+        mapOAuthError,
+      );
     },
   };
 }

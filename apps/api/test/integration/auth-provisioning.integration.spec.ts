@@ -1,6 +1,5 @@
 import "dotenv/config";
 import "reflect-metadata";
-import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
   Body,
@@ -14,7 +13,6 @@ import {
 import { ConfigModule } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { SignJWT, exportJWK, generateKeyPair, type JWK, type KeyLike } from "jose";
 import { AuthModule } from "../../src/auth/auth.module";
 import type { AuthenticatedUser } from "../../src/auth/auth.types";
 import { AuthUserService } from "../../src/auth/auth-user.service";
@@ -27,6 +25,7 @@ import { UserRole } from "../../src/generated/prisma/enums";
 import { HealthModule } from "../../src/health/health.module";
 import { PrismaModule } from "../../src/prisma/prisma.module";
 import { PrismaService } from "../../src/prisma/prisma.service";
+import { signTestJwt, startJwksTestServer, type JwksTestServer } from "../helpers/jwks-test-server";
 
 const connectionString = process.env.DATABASE_URL_TEST;
 
@@ -148,10 +147,7 @@ interface RowMetadata {
 
 describe("auth provisioning, @CurrentUser, and RolesGuard integration", () => {
   let prisma: PrismaClient;
-  let jwksServer: Server;
-  let jwksBaseUrl: string;
-  let issuer: string;
-  let privateKey: KeyLike;
+  let jwks: JwksTestServer;
   let app: INestApplication;
   let apiUrl: string;
 
@@ -176,18 +172,14 @@ describe("auth provisioning, @CurrentUser, and RolesGuard integration", () => {
       claims.role = options.role;
     }
 
-    const jwt = new SignJWT(claims)
-      .setProtectedHeader({ alg: "ES256", kid: ES256_KID })
-      .setIssuer(issuer)
-      .setAudience("authenticated")
-      .setIssuedAt()
-      .setExpirationTime("5m");
-
-    if (options.sub !== undefined) {
-      jwt.setSubject(options.sub);
-    }
-
-    return jwt.sign(privateKey);
+    return signTestJwt({
+      privateKey: jwks.es256PrivateKey,
+      alg: "ES256",
+      kid: ES256_KID,
+      issuer: jwks.issuer,
+      sub: options.sub,
+      claims,
+    });
   }
 
   async function getRowMetadata(id: string): Promise<RowMetadata | null> {
@@ -204,31 +196,7 @@ describe("auth provisioning, @CurrentUser, and RolesGuard integration", () => {
     prisma = new PrismaClient({ adapter });
     await prisma.$connect();
 
-    const pair = await generateKeyPair("ES256");
-    privateKey = pair.privateKey;
-    const jwk: JWK = {
-      ...(await exportJWK(pair.publicKey)),
-      kid: ES256_KID,
-      use: "sig",
-      alg: "ES256",
-    };
-    const jwksBody = JSON.stringify({ keys: [jwk] });
-
-    jwksServer = createServer((req, res) => {
-      if (req.method === "GET" && req.url === "/auth/v1/.well-known/jwks.json") {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(jwksBody);
-        return;
-      }
-      res.writeHead(404);
-      res.end();
-    });
-
-    await new Promise<void>((resolve) => {
-      jwksServer.listen(0, "127.0.0.1", () => resolve());
-    });
-    jwksBaseUrl = `http://127.0.0.1:${(jwksServer.address() as AddressInfo).port}`;
-    issuer = `${jwksBaseUrl}/auth/v1`;
+    jwks = await startJwksTestServer({ es256Kid: ES256_KID });
 
     @Module({
       imports: [
@@ -240,7 +208,7 @@ describe("auth provisioning, @CurrentUser, and RolesGuard integration", () => {
           validate: () =>
             validateEnv({
               DATABASE_URL: connectionString,
-              SUPABASE_URL: jwksBaseUrl,
+              SUPABASE_URL: jwks.baseUrl,
             }),
         }),
         PrismaModule,
@@ -269,11 +237,7 @@ describe("auth provisioning, @CurrentUser, and RolesGuard integration", () => {
   afterAll(async () => {
     await cleanupTestUsers();
     await app?.close();
-    if (jwksServer) {
-      await new Promise<void>((resolve, reject) => {
-        jwksServer.close((err) => (err ? reject(err) : resolve()));
-      });
-    }
+    await jwks?.close();
     await prisma?.$disconnect();
   });
 

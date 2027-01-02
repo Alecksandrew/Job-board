@@ -3,7 +3,7 @@
 import { Button as BaseButton } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentPropsWithoutRef } from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/utils/cn/cn";
 
 const buttonWrapperVariants = cva("inline-flex w-full transition-colors", {
   variants: {
@@ -37,7 +37,8 @@ const buttonVariants = cva(
 );
 
 export interface ButtonProps
-  extends Omit<ComponentPropsWithoutRef<typeof BaseButton>, "className">,
+  extends
+    Omit<ComponentPropsWithoutRef<typeof BaseButton>, "className">,
     VariantProps<typeof buttonVariants> {
   className?: string;
   wrapperClassName?: string;
