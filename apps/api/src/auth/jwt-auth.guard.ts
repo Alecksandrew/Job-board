@@ -98,7 +98,7 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     // Run DB provisioning outside JWT error handling so 409 conflicts and 500 DB errors are not masked as 401.
-    request.user = await this.authUserService.provisionOrLoadUser(claims);
+    request.user = await this.authUserService.syncUserFromClaims(claims);
     return true;
   }
 }
