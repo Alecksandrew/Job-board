@@ -723,12 +723,12 @@ describe("JwtAuthGuard and @Public() HTTP behavior", () => {
     const configService = {
       get: (key: keyof Env) => (key === "SUPABASE_URL" ? jwks.baseUrl : DEFAULT_AUDIENCE),
     } as unknown as ConfigService<Env, true>;
-    const provisionOrLoadUser = jest.fn().mockResolvedValue({
+    const syncUserFromClaims = jest.fn().mockResolvedValue({
       id: USER_NORMALIZE_ID_LOWER,
       email: "MixedCase.User@Example.COM",
       role: UserRole.USER,
     });
-    const authUserService = { provisionOrLoadUser } as unknown as AuthUserService;
+    const authUserService = { syncUserFromClaims } as unknown as AuthUserService;
     const guard = new JwtAuthGuard(new Reflector(), configService, authUserService);
     const req: { headers: Record<string, string>; user?: Record<string, unknown> } = {
       headers: { authorization: `Bearer ${token}` },
@@ -741,7 +741,7 @@ describe("JwtAuthGuard and @Public() HTTP behavior", () => {
 
     const allowed = await guard.canActivate(context as never);
     expect(allowed).toBe(true);
-    expect(provisionOrLoadUser).toHaveBeenCalledWith({
+    expect(syncUserFromClaims).toHaveBeenCalledWith({
       id: USER_NORMALIZE_ID_LOWER,
       email: "MixedCase.User@Example.COM",
     });
@@ -779,7 +779,7 @@ describe("JwtAuthGuard and @Public() HTTP behavior", () => {
     } as unknown as ConfigService<Env, true>;
     const conflictError = new ConflictException("User account conflicts with an existing record");
     const authUserService = {
-      provisionOrLoadUser: jest.fn().mockRejectedValue(conflictError),
+      syncUserFromClaims: jest.fn().mockRejectedValue(conflictError),
     } as unknown as AuthUserService;
     const guard = new JwtAuthGuard(new Reflector(), configService, authUserService);
     const context = {
