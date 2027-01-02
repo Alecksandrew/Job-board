@@ -553,7 +553,7 @@ describe("auth provisioning, @CurrentUser, and RolesGuard integration", () => {
   it("allows @Public() routes without token and without querying users, and fails closed on @Public() + @Roles(ADMIN)", async () => {
     const authUserService = app.get(AuthUserService);
     const prismaService = app.get(PrismaService);
-    const provisionSpy = jest.spyOn(authUserService, "provisionOrLoadUser");
+    const syncUserFromClaimsSpy = jest.spyOn(authUserService, "syncUserFromClaims");
     const findUniqueSpy = jest.spyOn(prismaService.user, "findUnique");
     const createSpy = jest.spyOn(prismaService.user, "create");
     const updateSpy = jest.spyOn(prismaService.user, "update");
@@ -575,12 +575,12 @@ describe("auth provisioning, @CurrentUser, and RolesGuard integration", () => {
       expect(misconfiguredBody.statusCode).toBe(403);
       expect(misconfiguredBody.message).toBe("Insufficient permissions");
 
-      expect(provisionSpy).not.toHaveBeenCalled();
+      expect(syncUserFromClaimsSpy).not.toHaveBeenCalled();
       expect(findUniqueSpy).not.toHaveBeenCalled();
       expect(createSpy).not.toHaveBeenCalled();
       expect(updateSpy).not.toHaveBeenCalled();
     } finally {
-      provisionSpy.mockRestore();
+      syncUserFromClaimsSpy.mockRestore();
       findUniqueSpy.mockRestore();
       createSpy.mockRestore();
       updateSpy.mockRestore();
