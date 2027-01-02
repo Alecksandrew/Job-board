@@ -1,8 +1,4 @@
-import {
-  sanitizeRedirectPath,
-  validateLoginCredentials,
-  validateRegisterCredentials,
-} from "./schemas";
+import { validateLoginCredentials, validateRegisterCredentials } from "./schemas";
 
 describe("auth schemas", () => {
   describe("validation contract", () => {
@@ -45,9 +41,7 @@ describe("auth schemas", () => {
         },
       });
 
-      expect(
-        validateRegisterCredentials({ fullName: "", email: "", password: "" }),
-      ).toEqual({
+      expect(validateRegisterCredentials({ fullName: "", email: "", password: "" })).toEqual({
         success: false,
         errors: {
           fullName: "fullNameRequired",
@@ -56,19 +50,16 @@ describe("auth schemas", () => {
         },
       });
     });
-  });
 
-  describe("sanitizeRedirectPath", () => {
-    it("allows safe relative paths", () => {
-      expect(sanitizeRedirectPath("/vagas")).toBe("/vagas");
-      expect(sanitizeRedirectPath("/en/jobs?remote=true")).toBe("/en/jobs?remote=true");
-    });
-
-    it("falls back to root for external URLs, protocol-relative paths, or empty values", () => {
-      expect(sanitizeRedirectPath("https://evil.example")).toBe("/");
-      expect(sanitizeRedirectPath("//evil.example")).toBe("/");
-      expect(sanitizeRedirectPath(null)).toBe("/");
-      expect(sanitizeRedirectPath(undefined)).toBe("/");
+    it("rejects malformed email addresses with emailInvalid", () => {
+      expect(
+        validateLoginCredentials({ email: "not-an-email", password: "secret-password" }),
+      ).toEqual({
+        success: false,
+        errors: {
+          email: "emailInvalid",
+        },
+      });
     });
   });
 });

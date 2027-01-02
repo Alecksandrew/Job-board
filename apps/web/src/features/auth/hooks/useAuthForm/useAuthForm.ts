@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import {
-  sanitizeRedirectPath,
-  validateLoginCredentials,
-  validateRegisterCredentials,
-} from "../../schemas";
+import { validateLoginCredentials, validateRegisterCredentials } from "../../schemas";
 import { authService, type AuthService } from "../../services/authService/authService";
-import type { AuthErrorCode, AuthFieldErrors, AuthFieldName, AuthMode } from "../../types";
+import type {
+  AuthActionResult,
+  AuthErrorCode,
+  AuthFieldErrors,
+  AuthFieldName,
+  AuthMode,
+} from "../../types";
+import { sanitizeRedirectPath } from "../../utils/sanitizeRedirectPath/sanitizeRedirectPath";
 
 export interface UseAuthFormOptions {
   mode: AuthMode;
@@ -18,6 +21,50 @@ export interface UseAuthFormOptions {
   onSuccess?: () => void;
 }
 
+type AuthFieldValues = Record<AuthFieldName, string>;
+
+type PreparedSubmission =
+  | { success: false; errors: AuthFieldErrors }
+  | { success: true; email: string; execute: () => Promise<AuthActionResult> };
+
+function prepareAuthSubmission(
+  mode: AuthMode,
+  values: AuthFieldValues,
+  service: AuthService,
+  callbackUrl: string,
+): PreparedSubmission {
+  if (mode === "login") {
+    const validation = validateLoginCredentials({
+      email: values.email,
+      password: values.password,
+    });
+    if (!validation.success) {
+      return validation;
+    }
+
+    return {
+      success: true,
+      email: validation.data.email,
+      execute: () => service.signInWithEmail(validation.data),
+    };
+  }
+
+  const validation = validateRegisterCredentials(values);
+  if (!validation.success) {
+    return validation;
+  }
+
+  return {
+    success: true,
+    email: validation.data.email,
+    execute: () =>
+      service.signUpWithEmail({
+        ...validation.data,
+        emailRedirectTo: callbackUrl,
+      }),
+  };
+}
+
 export function useAuthForm({
   mode,
   service = authService,
@@ -26,9 +73,11 @@ export function useAuthForm({
   initialError = null,
   onSuccess,
 }: UseAuthFormOptions) {
-  const [fullName, setFullName] = useState(initialValues?.fullName ?? "");
-  const [email, setEmail] = useState(initialValues?.email ?? "");
-  const [password, setPassword] = useState(initialValues?.password ?? "");
+  const [values, setValues] = useState<AuthFieldValues>({
+    fullName: initialValues?.fullName ?? "",
+    email: initialValues?.email ?? "",
+    password: initialValues?.password ?? "",
+  });
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<AuthFieldErrors>({});
   const [formError, setFormError] = useState<AuthErrorCode | null>(initialError);
@@ -37,10 +86,7 @@ export function useAuthForm({
   const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
 
   const setFieldValue = useCallback((field: AuthFieldName, value: string) => {
-    if (field === "fullName") setFullName(value);
-    if (field === "email") setEmail(value);
-    if (field === "password") setPassword(value);
-
+    setValues((prev) => ({ ...prev, [field]: value }));
     setFieldErrors((prev) => {
       if (!prev[field]) return prev;
       const next = { ...prev };
@@ -63,50 +109,23 @@ export function useAuthForm({
   const handleSubmit = useCallback(async () => {
     setFormError(null);
 
-    if (mode === "login") {
-      const validation = validateLoginCredentials({ email, password });
-      if (!validation.success) {
-        setFieldErrors(validation.errors);
-        return;
-      }
-
-      setFieldErrors({});
-      setIsSubmitting(true);
-      try {
-        const result = await service.signInWithEmail(validation.data);
-        if (!result.ok) {
-          setFormError(result.errorCode);
-          return;
-        }
-
-        onSuccess?.();
-      } finally {
-        setIsSubmitting(false);
-      }
-      return;
-    }
-
-    const validation = validateRegisterCredentials({ fullName, email, password });
-    if (!validation.success) {
-      setFieldErrors(validation.errors);
+    const prepared = prepareAuthSubmission(mode, values, service, getCallbackUrl());
+    if (!prepared.success) {
+      setFieldErrors(prepared.errors);
       return;
     }
 
     setFieldErrors({});
     setIsSubmitting(true);
     try {
-      const result = await service.signUpWithEmail({
-        ...validation.data,
-        emailRedirectTo: getCallbackUrl(),
-      });
-
+      const result = await prepared.execute();
       if (!result.ok) {
         setFormError(result.errorCode);
         return;
       }
 
       if (result.requiresEmailConfirmation) {
-        setConfirmationEmail(validation.data.email);
+        setConfirmationEmail(prepared.email);
         return;
       }
 
@@ -114,7 +133,7 @@ export function useAuthForm({
     } finally {
       setIsSubmitting(false);
     }
-  }, [email, fullName, getCallbackUrl, mode, onSuccess, password, service]);
+  }, [getCallbackUrl, mode, onSuccess, service, values]);
 
   const handleGoogleAuth = useCallback(async () => {
     setFormError(null);
@@ -130,7 +149,7 @@ export function useAuthForm({
   }, [getCallbackUrl, service]);
 
   return {
-    values: { fullName, email, password },
+    values,
     fieldErrors,
     formError,
     showPassword,

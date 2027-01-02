@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { AuthPageView, sanitizeRedirectPath } from "@/features/auth";
-import { getCurrentAuthClaims } from "@/features/auth/server";
-import { redirect } from "@/i18n/navigation";
+import { redirectIfAuthenticated } from "@/features/auth/server";
 
 interface RegisterPageProps {
   params: Promise<{ locale: string }>;
@@ -21,14 +20,10 @@ export async function generateMetadata({ params }: RegisterPageProps): Promise<M
 
 export default async function RegisterPage({ params, searchParams }: RegisterPageProps) {
   const { locale } = await params;
-
   const query = await searchParams;
   const redirectTo = sanitizeRedirectPath(query.next);
 
-  const claims = await getCurrentAuthClaims();
-  if (claims) {
-    redirect({ href: redirectTo, locale });
-  }
+  await redirectIfAuthenticated(locale, redirectTo);
 
   return <AuthPageView mode="register" redirectTo={redirectTo} />;
 }

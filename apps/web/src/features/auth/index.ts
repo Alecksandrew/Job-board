@@ -7,11 +7,8 @@ export {
   type AuthClientAdapter,
   type AuthService,
 } from "./services/authService/authService";
-export {
-  sanitizeRedirectPath,
-  validateLoginCredentials,
-  validateRegisterCredentials,
-} from "./schemas";
+export { validateLoginCredentials, validateRegisterCredentials } from "./schemas";
+export { sanitizeRedirectPath } from "./utils/sanitizeRedirectPath/sanitizeRedirectPath";
 export type {
   AuthActionResult,
   AuthErrorCode,

@@ -1,3 +1,4 @@
+import { SUPABASE_NOT_CONFIGURED_ERROR } from "@/shared/api/supabase/config";
 import type { AuthErrorCode } from "../../types";
 
 interface AuthLikeError {
@@ -5,6 +6,8 @@ interface AuthLikeError {
   code?: string;
   status?: number;
 }
+
+const NOT_CONFIGURED_MARKER = SUPABASE_NOT_CONFIGURED_ERROR.toLowerCase();
 
 function isAuthLikeError(error: unknown): error is AuthLikeError {
   return typeof error === "object" && error !== null;
@@ -18,11 +21,15 @@ export function mapAuthError(error: unknown): AuthErrorCode {
   const message = (error.message ?? "").toLowerCase();
   const code = (error.code ?? "").toLowerCase();
 
-  if (message.includes("supabase_not_configured")) {
+  if (message.includes(NOT_CONFIGURED_MARKER)) {
     return "notConfigured";
   }
 
-  if (error.status === 429 || code.includes("rate_limit") || message.includes("too many requests")) {
+  if (
+    error.status === 429 ||
+    code.includes("rate_limit") ||
+    message.includes("too many requests")
+  ) {
     return "rateLimited";
   }
 

@@ -1,15 +1,17 @@
 "use client";
 
-import { Field } from "@base-ui/react/field";
 import { Separator } from "@base-ui/react/separator";
 import { useTranslations } from "next-intl";
 import type { FormEvent } from "react";
 import { Link } from "@/i18n/navigation";
-import { cn } from "@/lib/utils";
 import { Button } from "@/shared/components/Button/Button";
+import { ThemedIcon } from "@/shared/components/ThemedIcon/ThemedIcon";
+import { cn } from "@/shared/utils/cn/cn";
 import { useAuthForm } from "../../hooks/useAuthForm/useAuthForm";
 import type { AuthService } from "../../services/authService/authService";
 import type { AuthErrorCode, AuthFieldName, AuthMode } from "../../types";
+import { AuthTextField, PasswordField } from "./AuthFormFields";
+import { ConfirmationNotice } from "./ConfirmationNotice";
 
 export interface AuthCardProps {
   mode: AuthMode;
@@ -53,6 +55,7 @@ export function AuthCard({
   });
 
   const isBusy = isSubmitting || isGoogleLoading;
+  const submitLabelKey = isSubmitting ? `${mode}.submitting` : `${mode}.submit`;
 
   function onFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -73,25 +76,16 @@ export function AuthCard({
             id="auth-card-title"
             className="font-display text-[28px] leading-[34px] font-bold tracking-display text-fg"
           >
-            {isRegister ? t("register.title") : t("login.title")}
+            {t(`${mode}.title`)}
           </h1>
-          <p className="type-body-sm text-fg-secondary">
-            {isRegister ? t("register.subtitle") : t("login.subtitle")}
-          </p>
+          <p className="type-body-sm text-fg-secondary">{t(`${mode}.subtitle`)}</p>
         </div>
 
         {confirmationEmail ? (
-          <div
-            role="status"
-            className="flex flex-col gap-1.5 border border-status-success-stroke bg-status-success-soft p-4"
-          >
-            <p className="type-label text-status-success">
-              {t("register.confirmationSentTitle")}
-            </p>
-            <p className="text-xs leading-5 text-fg-secondary">
-              {t("register.confirmationSentDescription", { email: confirmationEmail })}
-            </p>
-          </div>
+          <ConfirmationNotice
+            title={t("register.confirmationSentTitle")}
+            description={t("register.confirmationSentDescription", { email: confirmationEmail })}
+          />
         ) : (
           <>
             <Button
@@ -108,9 +102,7 @@ export function AuthCard({
                 height={18}
                 className="shrink-0"
               />
-              <span>
-                {isGoogleLoading ? t("oauth.loading") : t("oauth.continueWithGoogle")}
-              </span>
+              <span>{isGoogleLoading ? t("oauth.loading") : t("oauth.continueWithGoogle")}</span>
             </Button>
 
             <div className="flex w-full items-center gap-3">
@@ -133,175 +125,68 @@ export function AuthCard({
             <form noValidate onSubmit={onFormSubmit} className="flex flex-col gap-[22px]">
               <div className="flex flex-col gap-4">
                 {isRegister ? (
-                  <Field.Root
+                  <AuthTextField
                     name="fullName"
-                    invalid={Boolean(fieldErrors.fullName)}
-                    className="flex flex-col gap-[7px]"
-                  >
-                    <Field.Label className="text-[13px] leading-[18px] font-medium text-fg">
-                      {t("fields.fullName.label")}
-                    </Field.Label>
-                    <Field.Control
-                      type="text"
-                      autoComplete="name"
-                      required
-                      disabled={isBusy}
-                      value={values.fullName}
-                      onChange={(event) => setFieldValue("fullName", event.target.value)}
-                      placeholder={t("fields.fullName.placeholder")}
-                      aria-invalid={Boolean(fieldErrors.fullName)}
-                      className={cn(
-                        "h-control w-full border bg-surface px-[14px] text-[13px] leading-[18px] text-fg transition-colors placeholder:text-fg-muted focus:border-accent focus:outline-none dark:bg-canvas",
-                        fieldErrors.fullName ? "border-status-error" : "border-border-strong",
-                      )}
-                    />
-                    {fieldErrors.fullName ? (
-                      <Field.Error match className="text-xs leading-4 text-error">
-                        {t(`validation.${fieldErrors.fullName}`)}
-                      </Field.Error>
-                    ) : null}
-                  </Field.Root>
+                    label={t("fields.fullName.label")}
+                    type="text"
+                    autoComplete="name"
+                    placeholder={t("fields.fullName.placeholder")}
+                    value={values.fullName}
+                    disabled={isBusy}
+                    errorMessage={
+                      fieldErrors.fullName ? t(`validation.${fieldErrors.fullName}`) : undefined
+                    }
+                    onChange={(value) => setFieldValue("fullName", value)}
+                  />
                 ) : null}
 
-                <Field.Root
+                <AuthTextField
                   name="email"
-                  invalid={Boolean(fieldErrors.email)}
-                  className="flex flex-col gap-[7px]"
-                >
-                  <Field.Label className="text-[13px] leading-[18px] font-medium text-fg">
-                    {t("fields.email.label")}
-                  </Field.Label>
-                  <Field.Control
-                    type="email"
-                    autoComplete="email"
-                    required
-                    disabled={isBusy}
-                    value={values.email}
-                    onChange={(event) => setFieldValue("email", event.target.value)}
-                    placeholder={t("fields.email.placeholder")}
-                    aria-invalid={Boolean(fieldErrors.email)}
-                    className={cn(
-                      "h-control w-full border bg-surface px-[14px] text-[13px] leading-[18px] text-fg transition-colors placeholder:text-fg-muted focus:border-accent focus:outline-none dark:bg-canvas",
-                      fieldErrors.email ? "border-status-error" : "border-border-strong",
-                    )}
-                  />
-                  {fieldErrors.email ? (
-                    <Field.Error match className="text-xs leading-4 text-error">
-                      {t(`validation.${fieldErrors.email}`)}
-                    </Field.Error>
-                  ) : null}
-                </Field.Root>
+                  label={t("fields.email.label")}
+                  type="email"
+                  autoComplete="email"
+                  placeholder={t("fields.email.placeholder")}
+                  value={values.email}
+                  disabled={isBusy}
+                  errorMessage={
+                    fieldErrors.email ? t(`validation.${fieldErrors.email}`) : undefined
+                  }
+                  onChange={(value) => setFieldValue("email", value)}
+                />
 
-                <Field.Root
-                  name="password"
-                  invalid={Boolean(fieldErrors.password)}
-                  className="flex flex-col gap-[7px]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <Field.Label className="text-[13px] leading-[18px] font-medium text-fg">
-                      {t("fields.password.label")}
-                    </Field.Label>
-                    {!isRegister ? (
-                      <Link
-                        href="/forgot-password"
-                        className="text-xs leading-4 font-medium text-accent transition-colors hover:text-action-hover focus-visible:focus-ring"
-                      >
-                        {t("login.forgotPassword")}
-                      </Link>
-                    ) : null}
-                  </div>
-
-                  <div
-                    className={cn(
-                      "flex h-control w-full items-center border bg-surface transition-colors focus-within:border-accent dark:bg-canvas",
-                      fieldErrors.password ? "border-status-error" : "border-border-strong",
-                    )}
-                  >
-                    <Field.Control
-                      type={showPassword ? "text" : "password"}
-                      autoComplete={isRegister ? "new-password" : "current-password"}
-                      required
-                      disabled={isBusy}
-                      value={values.password}
-                      onChange={(event) => setFieldValue("password", event.target.value)}
-                      placeholder={
-                        isRegister
-                          ? t("fields.password.registerPlaceholder")
-                          : t("fields.password.loginPlaceholder")
-                      }
-                      aria-invalid={Boolean(fieldErrors.password)}
-                      className="h-full flex-1 bg-transparent pl-[14px] pr-2 text-[13px] leading-[18px] text-fg placeholder:text-fg-muted focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={togglePasswordVisibility}
-                      aria-label={
-                        showPassword
-                          ? t("fields.password.hidePassword")
-                          : t("fields.password.showPassword")
-                      }
-                      aria-pressed={showPassword}
-                      className="mr-1.5 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center text-fg-muted transition-opacity hover:opacity-80 focus-visible:focus-ring disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <img
-                        src="/icons/auth/eye-light.svg"
-                        alt=""
-                        aria-hidden="true"
-                        width={16}
-                        height={16}
-                        className="shrink-0 dark:hidden"
-                      />
-                      <img
-                        src="/icons/auth/eye-dark.svg"
-                        alt=""
-                        aria-hidden="true"
-                        width={16}
-                        height={16}
-                        className="hidden shrink-0 dark:block"
-                      />
-                    </button>
-                  </div>
-
-                  {isRegister ? (
-                    <Field.Description className="font-mono text-[11px] leading-[15px] text-fg-muted">
-                      {t("fields.password.helper")}
-                    </Field.Description>
-                  ) : null}
-
-                  {fieldErrors.password ? (
-                    <Field.Error match className="text-xs leading-4 text-error">
-                      {t(`validation.${fieldErrors.password}`)}
-                    </Field.Error>
-                  ) : null}
-                </Field.Root>
+                <PasswordField
+                  label={t("fields.password.label")}
+                  placeholder={
+                    isRegister
+                      ? t("fields.password.registerPlaceholder")
+                      : t("fields.password.loginPlaceholder")
+                  }
+                  autoComplete={isRegister ? "new-password" : "current-password"}
+                  value={values.password}
+                  disabled={isBusy}
+                  isPasswordVisible={showPassword}
+                  toggleAriaLabel={
+                    showPassword
+                      ? t("fields.password.hidePassword")
+                      : t("fields.password.showPassword")
+                  }
+                  forgotPasswordLabel={!isRegister ? t("login.forgotPassword") : undefined}
+                  helperText={isRegister ? t("fields.password.helper") : undefined}
+                  errorMessage={
+                    fieldErrors.password ? t(`validation.${fieldErrors.password}`) : undefined
+                  }
+                  onChange={(value) => setFieldValue("password", value)}
+                  onToggleVisibility={togglePasswordVisibility}
+                />
               </div>
 
               <Button type="submit" variant="primary" disabled={isBusy}>
-                <span>
-                  {isSubmitting
-                    ? isRegister
-                      ? t("register.submitting")
-                      : t("login.submitting")
-                    : isRegister
-                      ? t("register.submit")
-                      : t("login.submit")}
-                </span>
-                <img
-                  src="/icons/auth/arrow-right-light.svg"
-                  alt=""
-                  aria-hidden="true"
+                <span>{t(submitLabelKey)}</span>
+                <ThemedIcon
+                  lightSrc="/icons/auth/arrow-right-light.svg"
+                  darkSrc="/icons/auth/arrow-right-dark.svg"
                   width={15}
                   height={15}
-                  className="shrink-0 dark:hidden"
-                />
-                <img
-                  src="/icons/auth/arrow-right-dark.svg"
-                  alt=""
-                  aria-hidden="true"
-                  width={15}
-                  height={15}
-                  className="hidden shrink-0 dark:block"
                 />
               </Button>
             </form>

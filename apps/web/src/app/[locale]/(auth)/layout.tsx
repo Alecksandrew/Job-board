@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { Link } from "@/i18n/navigation";
+import { ThemedIcon } from "@/shared/components/ThemedIcon/ThemedIcon";
 
 interface AuthLayoutProps {
   children: ReactNode;
@@ -40,21 +41,11 @@ export default async function AuthLayout({ children, params }: AuthLayoutProps) 
             href="/"
             className="inline-flex items-center gap-2 text-fg-secondary transition-colors type-label hover:text-fg focus-visible:focus-ring"
           >
-            <img
-              src="/icons/auth/arrow-left-light.svg"
-              alt=""
-              aria-hidden="true"
+            <ThemedIcon
+              lightSrc="/icons/auth/arrow-left-light.svg"
+              darkSrc="/icons/auth/arrow-left-dark.svg"
               width={15}
               height={15}
-              className="shrink-0 dark:hidden"
-            />
-            <img
-              src="/icons/auth/arrow-left-dark.svg"
-              alt=""
-              aria-hidden="true"
-              width={15}
-              height={15}
-              className="hidden shrink-0 dark:block"
             />
             <span>{tAuth("header.backToJobs")}</span>
           </Link>
