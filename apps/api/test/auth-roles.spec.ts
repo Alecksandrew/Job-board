@@ -180,7 +180,7 @@ describe("AuthUserService", () => {
     mockUser.findUnique.mockResolvedValueOnce(null);
     mockUser.create.mockResolvedValueOnce(created);
 
-    const result = await service.provisionOrLoadUser({ id: USER_ID, email: "new@example.com" });
+    const result = await service.syncUserFromClaims({ id: USER_ID, email: "new@example.com" });
 
     expect(result).toEqual(created);
     expect(mockUser.findUnique).toHaveBeenCalledWith({
@@ -202,7 +202,7 @@ describe("AuthUserService", () => {
     };
     mockUser.findUnique.mockResolvedValueOnce(existing);
 
-    const result = await service.provisionOrLoadUser({ id: ADMIN_ID, email: "admin@example.com" });
+    const result = await service.syncUserFromClaims({ id: ADMIN_ID, email: "admin@example.com" });
 
     expect(result).toEqual(existing);
     expect(mockUser.create).not.toHaveBeenCalled();
@@ -223,7 +223,7 @@ describe("AuthUserService", () => {
     mockUser.findUnique.mockResolvedValueOnce(existing);
     mockUser.update.mockResolvedValueOnce(updated);
 
-    const result = await service.provisionOrLoadUser({
+    const result = await service.syncUserFromClaims({
       id: ADMIN_ID,
       email: "New-Admin@Example.com",
     });
@@ -251,7 +251,7 @@ describe("AuthUserService", () => {
       role: UserRole.USER,
     });
 
-    const result = await service.provisionOrLoadUser({
+    const result = await service.syncUserFromClaims({
       id: USER_ID,
       email: "Alice@Example.com",
     });
@@ -273,7 +273,7 @@ describe("AuthUserService", () => {
     mockUser.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(racedRow);
     mockUser.create.mockRejectedValueOnce({ code: "P2002" });
 
-    const result = await service.provisionOrLoadUser({ id: USER_ID, email: "raced@example.com" });
+    const result = await service.syncUserFromClaims({ id: USER_ID, email: "raced@example.com" });
 
     expect(result).toEqual(racedRow);
     expect(mockUser.findUnique).toHaveBeenCalledTimes(2);
@@ -295,7 +295,7 @@ describe("AuthUserService", () => {
     mockUser.create.mockRejectedValueOnce({ code: "P2002" });
     mockUser.update.mockResolvedValueOnce(updatedRow);
 
-    const result = await service.provisionOrLoadUser({
+    const result = await service.syncUserFromClaims({
       id: ADMIN_ID,
       email: "new-raced@example.com",
     });
@@ -313,7 +313,7 @@ describe("AuthUserService", () => {
     mockUser.create.mockRejectedValueOnce({ code: "P2002" });
 
     try {
-      await service.provisionOrLoadUser({ id: USER_ID, email: "taken@example.com" });
+      await service.syncUserFromClaims({ id: USER_ID, email: "taken@example.com" });
       throw new Error("Expected ConflictException");
     } catch (error) {
       expect(error).toBeInstanceOf(ConflictException);
@@ -339,7 +339,7 @@ describe("AuthUserService", () => {
       });
     mockUser.update.mockRejectedValueOnce({ code: "P2002" });
 
-    const result = await service.provisionOrLoadUser({ id: ADMIN_ID, email: "new@example.com" });
+    const result = await service.syncUserFromClaims({ id: ADMIN_ID, email: "new@example.com" });
 
     expect(result).toEqual({
       id: ADMIN_ID,
@@ -363,7 +363,7 @@ describe("AuthUserService", () => {
     mockUser.update.mockRejectedValueOnce({ code: "P2002" });
 
     try {
-      await service.provisionOrLoadUser({ id: USER_ID, email: "other-users-email@example.com" });
+      await service.syncUserFromClaims({ id: USER_ID, email: "other-users-email@example.com" });
       throw new Error("Expected ConflictException");
     } catch (error) {
       expect(error).toBeInstanceOf(ConflictException);
@@ -382,7 +382,7 @@ describe("AuthUserService", () => {
     mockUser.create.mockRejectedValueOnce(dbError);
 
     await expect(
-      service.provisionOrLoadUser({ id: USER_ID, email: "error@example.com" }),
+      service.syncUserFromClaims({ id: USER_ID, email: "error@example.com" }),
     ).rejects.toBe(dbError);
   });
 });
