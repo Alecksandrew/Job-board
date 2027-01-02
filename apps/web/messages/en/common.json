@@ -2,5 +2,35 @@
   "Brand": {
     "name": "Sync Jobs",
     "monogram": "S."
+  },
+  "Metadata": {
+    "title": "Sync Jobs",
+    "description": "Tech jobs with custom alerts and precise filters."
+  },
+  "Home": {
+    "statusBadge": "Frontend active · Port 3000",
+    "subtitle": "Provisional Next.js home page with Tailwind CSS.",
+    "actions": {
+      "signIn": "Sign in",
+      "createAccount": "Create account"
+    },
+    "diagnostics": {
+      "apiUrl": "API URL",
+      "apiHealth": "API Health",
+      "supabase": "Supabase",
+      "configured": "Configured",
+      "pending": "Pending"
+    },
+    "health": {
+      "checking": "Checking...",
+      "ok": "OK ({timestamp})",
+      "error": "Error ({message})",
+      "connectionFailed": "Connection failed"
+    }
+  },
+  "ErrorBoundary": {
+    "title": "Something went wrong",
+    "description": "An unexpected error occurred while loading this page.",
+    "retry": "Try again"
   }
 }

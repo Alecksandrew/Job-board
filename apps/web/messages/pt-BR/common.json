@@ -2,5 +2,35 @@
   "Brand": {
     "name": "Sync Jobs",
     "monogram": "S."
+  },
+  "Metadata": {
+    "title": "Sync Jobs",
+    "description": "Vagas tech com alertas customizados e filtros precisos."
+  },
+  "Home": {
+    "statusBadge": "Frontend ativo · Porta 3000",
+    "subtitle": "Página inicial provisória do aplicativo Next.js com Tailwind CSS.",
+    "actions": {
+      "signIn": "Entrar",
+      "createAccount": "Criar conta"
+    },
+    "diagnostics": {
+      "apiUrl": "API URL",
+      "apiHealth": "API Health",
+      "supabase": "Supabase",
+      "configured": "Configurado",
+      "pending": "Pendente"
+    },
+    "health": {
+      "checking": "Verificando...",
+      "ok": "OK ({timestamp})",
+      "error": "Erro ({message})",
+      "connectionFailed": "Erro ao conectar"
+    }
+  },
+  "ErrorBoundary": {
+    "title": "Algo deu errado",
+    "description": "Ocorreu um erro inesperado ao carregar esta página.",
+    "retry": "Tentar novamente"
   }
 }

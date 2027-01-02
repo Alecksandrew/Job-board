@@ -1,12 +1,13 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
-import { publicEnv } from "@/lib/env";
+import { publicEnv } from "@/shared/config/env";
 
 type HealthState =
   | { status: "loading" }
   | { status: "ok"; timestamp: string }
-  | { status: "error"; message: string };
+  | { status: "error"; message?: string };
 
 interface HealthResponse {
   status: string;
@@ -14,6 +15,7 @@ interface HealthResponse {
 }
 
 export function ApiHealthStatus() {
+  const t = useTranslations("Home.health");
   const [health, setHealth] = useState<HealthState>({ status: "loading" });
 
   useEffect(() => {
@@ -32,8 +34,10 @@ export function ApiHealthStatus() {
         if (controller.signal.aborted) {
           return;
         }
-        const message = error instanceof Error ? error.message : "Erro ao conectar";
-        setHealth({ status: "error", message });
+        setHealth({
+          status: "error",
+          message: error instanceof Error ? error.message : undefined,
+        });
       });
 
     return () => {
@@ -42,12 +46,20 @@ export function ApiHealthStatus() {
   }, []);
 
   if (health.status === "loading") {
-    return <span className="font-mono text-fg-muted">Verificando...</span>;
+    return <span className="font-mono text-fg-muted">{t("checking")}</span>;
   }
 
   if (health.status === "error") {
-    return <span className="font-mono text-status-error">Erro ({health.message})</span>;
+    return (
+      <span className="font-mono text-status-error">
+        {t("error", { message: health.message ?? t("connectionFailed") })}
+      </span>
+    );
   }
 
-  return <span className="font-mono text-status-success">OK ({health.timestamp})</span>;
+  return (
+    <span className="font-mono text-status-success">
+      {t("ok", { timestamp: health.timestamp })}
+    </span>
+  );
 }
