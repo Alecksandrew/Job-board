@@ -2,7 +2,7 @@ import { type ClassValue, clsx } from "clsx";
 import { extendTailwindMerge, validators } from "tailwind-merge";
 
 /**
- * tailwind-merge configured for trampo. design system tokens and utilities
+ * tailwind-merge configured for Sync Jobs design system tokens and utilities
  * (see src/styles/theme.css and src/styles/utilities.css).
  */
 const twMerge = extendTailwindMerge<"typography" | "focusRing" | "chamfer">({
@@ -13,15 +13,7 @@ const twMerge = extendTailwindMerge<"typography" | "focusRing" | "chamfer">({
       tracking: ["display", "heading-lg", "heading-md", "heading-sm", "tag"],
       shadow: ["modal"],
       container: ["layout", "content"],
-      spacing: [
-        "gutter",
-        "header",
-        "control",
-        "indicator",
-        "switch-w",
-        "switch-h",
-        "thumb",
-      ],
+      spacing: ["gutter", "header", "control", "indicator", "switch-w", "switch-h", "thumb"],
     },
     classGroups: {
       typography: [
