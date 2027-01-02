@@ -7,22 +7,22 @@ function parseCorsOrigins(raw: string): string[] {
     .filter((origin) => origin.length > 0);
 }
 
-function isHttpOrigin(origin: string): boolean {
+function parseHttpUrl(raw: string): URL | null {
   try {
-    const url = new URL(origin);
-    return (url.protocol === "http:" || url.protocol === "https:") && url.origin === origin;
+    const url = new URL(raw);
+    return url.protocol === "http:" || url.protocol === "https:" ? url : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
+function isHttpOrigin(origin: string): boolean {
+  const url = parseHttpUrl(origin);
+  return url !== null && url.origin === origin;
+}
+
 function isHttpUrl(raw: string): boolean {
-  try {
-    const url = new URL(raw);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
+  return parseHttpUrl(raw) !== null;
 }
 
 export const envSchema = z.object({

@@ -15,6 +15,7 @@ import { IS_PUBLIC_KEY } from "./public.decorator";
 
 // Require ASCII space(s) after scheme so tabs or extra trailing segments are rejected.
 const BEARER_HEADER_PATTERN = /^bearer +(\S+)$/i;
+const INVALID_TOKEN_MESSAGE = "Invalid or expired authentication token";
 const uuidSchema = z.uuid();
 
 function extractBearerToken(authorization: string | string[] | undefined): string | null {
@@ -40,7 +41,7 @@ function extractIdentityClaims(payload: JWTPayload): ValidatedJwtClaims {
   const email = getNonEmptyString(payload.email);
 
   if (!rawSub || !email || !uuidSchema.safeParse(rawSub).success) {
-    throw new UnauthorizedException("Invalid or expired authentication token");
+    throw new UnauthorizedException(INVALID_TOKEN_MESSAGE);
   }
 
   return {
@@ -81,7 +82,15 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException("Missing or malformed authorization header");
     }
 
-    let claims: ValidatedJwtClaims;
+    const payload = await this.getPayloadFromJWT(token);
+    const claims = extractIdentityClaims(payload);
+
+    // Run DB provisioning outside JWT error handling so 409 conflicts and 500 DB errors are not masked as 401.
+    request.user = await this.authUserService.syncUserFromClaims(claims);
+    return true;
+  }
+
+  private async getPayloadFromJWT(token: string): Promise<JWTPayload> {
     try {
       const { payload } = await jwtVerify(token, this.jwks, {
         issuer: this.issuer,
@@ -89,16 +98,9 @@ export class JwtAuthGuard implements CanActivate {
         algorithms: ["ES256", "RS256"],
       });
 
-      claims = extractIdentityClaims(payload);
-    } catch (error) {
-      if (error instanceof UnauthorizedException) {
-        throw error;
-      }
-      throw new UnauthorizedException("Invalid or expired authentication token");
+      return payload;
+    } catch {
+      throw new UnauthorizedException(INVALID_TOKEN_MESSAGE);
     }
-
-    // Run DB provisioning outside JWT error handling so 409 conflicts and 500 DB errors are not masked as 401.
-    request.user = await this.authUserService.syncUserFromClaims(claims);
-    return true;
   }
 }
